@@ -111,3 +111,36 @@ def days_idle(
     stamp = newest or project.get("started") or project.get("created")
     when = _parse_date(stamp)
     return None if when is None else (today - when).days
+
+
+# ── one light per project: what a focus vehicle reads ─────────────────────────
+
+IDLE_YELLOW_DAYS = 7
+STALLED_PROJECT_DAYS = 14  # home_data.STALLED_PROJECT_DAYS
+_LIGHT_ORDER = {"red": 0, "yellow": 1, "green": 2}
+
+
+def project_light(late_light, idle):
+    """(light, why): the worse of the on-time light and how long nothing has moved."""
+    idle_light = None if idle is None else ("green" if idle < IDLE_YELLOW_DAYS else
+                                            "yellow" if idle < STALLED_PROJECT_DAYS else "red")
+    known = [x for x in (late_light, idle_light) if x]
+    if not known:
+        return None, "no progress data"
+    parts = []
+    if late_light:
+        parts.append({"green": "on time", "yellow": "a little behind", "red": "behind its deadline"}[late_light])
+    if idle is not None:
+        parts.append(f"{idle} days since anything moved")
+    return min(known, key=_LIGHT_ORDER.get), ", ".join(parts)
+
+
+def project_lights(ids, projects, tasks, events, today: date) -> dict:
+    """{project_id: (light, why)} for `ids`, from the rows the caller loaded."""
+    by_id = {p["id"]: p for p in projects}
+    out = {}
+    for pid in ids:
+        p = by_id.get(pid)
+        out[pid] = (project_light(velocity(p, today)["light"], days_idle(p, tasks, events, today))
+                    if p else (None, "project not found"))
+    return out

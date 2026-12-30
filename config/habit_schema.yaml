@@ -18,6 +18,16 @@
 #     scaled-down version the never-miss-twice rule offers after two
 #     consecutive misses. See docs/habit-mechanics.md.
 #
+#   auto_derived: true — a feed logs it (a wearable or the calendar); no Log button.
+#   workout: {types: [...], min_minutes: N} — the watch's sessions log it. Add
+#     auto_derived: true when you always wear the watch for it.
+#   calendar: {match: "^Yoga", exclude: "MISSED"} with auto_derived: true — a
+#     matching calendar event logs it (automations/scripts/derive_calendar_habits.py).
+#   scored: false, item: item-<area>-<slug> — hand-rated: never logged and never given
+#     a rate. Its light is your newest answer for that area item (2-areas/), shown one
+#     a day. Use it where "how is it going?" is a better question than "did you do it?".
+#   short: a shorter name for cards and screens.
+#
 # Starter habits below — edit, add, or remove to match your life.
 # Habits with an objective wearable signal are pre-filled from day-tracking health data at the evening check-in
 # once you have that integration configured. See docs/install/connectors.md.
@@ -58,7 +68,7 @@ daily_habits:
 
 monthly_habits:
   - id: system-review
-    description: "Run /pfc-review — catch up on all due rolling reviews (life wheel, projects, habits)"
+    description: "Run /pfc-review — do the reviews that are up, one at a time"
     frequency: 1  # times per month (max 4)
     area: personal
     values: [Growth, Learning]

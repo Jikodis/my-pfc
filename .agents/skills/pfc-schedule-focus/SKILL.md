@@ -1,30 +1,17 @@
 ---
 name: pfc-schedule-focus
-description: Schedule (or re-schedule) today's 2+1 focus tasks onto the primary calendar. Use when the user says "schedule my focus", "put focus on calendar", "reschedule focus", or when carry-forward focus tasks need to move to today's slots.
+description: Schedule (or re-schedule) the tasks chosen from today's menu onto the primary calendar. Use when the user says "schedule my focus", "put focus on calendar", "reschedule focus", or when a chosen task needs a new slot today.
 ---
 
 # Schedule Focus
 
-Places each of today's 2+1 focus tasks into a free slot on the primary calendar, creating new events or moving existing ones. Runs the slot-finder script; user confirms before any writes.
+Places each task chosen from today's menu (the "On it today" line) into a free slot on the primary calendar, creating new events or moving existing ones. Runs the slot-finder script; user confirms before any writes.
 
 ## When this skill runs — it is NOT the daily path
 
-**The daily calendar surface for the 2+1 is a single recurring anchor slot, annotated — not one event per task.** The evening check-in stages tomorrow's 2+1 and then writes those picks into the *description* of tomorrow's instance of one recurring 30-minute event. It creates nothing. This skill exists for **manual, on-demand placement**: "put today's focus on the calendar," a mid-day reschedule, or a `pfc-revive` `reschedule` intervention. Do not invoke it from the daily loop.
+The menu lives on the home page, Trello, the wall screen and in chat, not on the calendar. This skill runs **on demand**: "put this on the calendar," a mid-day reschedule, or a `pfc-revive` `reschedule` intervention. Do not invoke it from the daily loop: several new events a day are several new things to dismiss, and notifications you decline every day stop being signal.
 
-### Why one annotated anchor beats per-task events
-
-- **A recurring block anchored to a running state fires; a fresh event at a clock time doesn't.** The slot is defined by what it follows — end of the workday, after the morning session, after the weekly service — not by the number on the clock. When the preceding thing runs late, the anchor moves with it. Pin the recurrence to a clock instead, and it lands mid-meeting often enough that you start ignoring it, and once you're ignoring one calendar event you're ignoring all of them.
-- **Three new events a day is three new things to dismiss.** A slot that's always there, in the same place, carrying today's contents, stays a slot. Notifications you decline every day stop being signal.
-- **The anchor's contents can change without the anchor moving.** A same-day re-pick rewrites a description; it doesn't create, move, and delete events.
-
-### Rules that come with the anchor model
-
-- **Set up one recurring event per day-shape**, each anchored to whatever running state that day actually has (a workday and a weekend day usually need different anchors). Record the schedule somewhere durable — `0-me/schedule-patterns.md` is the natural home.
-- **Re-annotate on every change.** Any time a date's 2+1 is set, re-picked, or has one slot swapped — the night-before flow or an ad-hoc same-day change — update *that date's* anchor instance so its description matches `daily-focus.ndjson`. Update the specific instance (`<seriesId>_<YYYYMMDD>T…`), never the whole series. A 2+1 write that leaves the calendar showing stale picks is a bug.
-- **A lost slot is lost.** If a real conflict eats the anchor on some day, cancel that instance and skip it — no make-up, no dragging the recurring event. Otherwise you spend the slot rescheduling the slot.
-- **A one-off conflict cancels the instance; a recurring conflict is fixed structurally.** For a repeating collision, build alternating recurring events (`INTERVAL=2` offset by phase) so every instance lands free — never "just drag it every other week."
-
-The rest of this skill covers the manual per-task path.
+When you confirm slots with the user, prefer one that follows something already running (the end of the workday, right after exercise) over a bare clock time: see `docs/calendar-scheduling.md` § the anchor rule.
 
 ## Allowed personal-task windows (local time)
 
@@ -33,7 +20,7 @@ Personal focus tasks may ONLY land in these windows — work hours are reserved 
 - **Weekdays (Mon–Fri):** 8–9 AM, 12–1 PM, 5–9 PM (example — edit these)
 - **Weekends (Sat/Sun):** 8 AM – 9 PM (example — edit these)
 
-The slot-finder (`automations/scripts/find_focus_slots.py`) enforces this automatically. Surface it to the user if all 2+1 slots can't fit the available windows — never widen the window silently.
+The slot-finder (`automations/scripts/find_focus_slots.py`) enforces this automatically. Surface it to the user if the chosen tasks can't all fit the available windows — never widen the window silently.
 
 **Durations by size (calendar block):** XS = 15 min · S = 15 min · M = 30 min · L = 60 min · XL = 120 min · null → M. Calendar events have a 15-minute floor — XS effort (~5 min) still gets a 15-min block so it's visible on the calendar.
 
@@ -63,24 +50,26 @@ If the tools ARE available, proceed.
 
 ---
 
-## Step 1 — Read today's focus record
+## Step 1 — Read today's chosen tasks
 
 ```bash
-jq -c --arg d "$DATE" 'select(.date == $d)' 6-tasks/_data/daily-focus.ndjson
+python3 automations/scripts/web_data.py --home | jq -c '.menu.on_it'
+jq -c --arg d "$DATE" 'select(.date == $d) | .calendar_events // {}' 6-tasks/_data/daily-focus.ndjson
 ```
 
-If no record exists, stop and tell the user the day has no 2+1 yet — it gets picked at the evening check-in (`pfc-evening-checkin` Step 4d).
+The first lists the tasks chosen today, plus any chosen yesterday and not done. If it is empty, stop and say so: a task is chosen on the home page or with `/pfc-pick-tasks`.
 
 Capture:
-- `critical` — array of 2 task IDs
-- `bonus` — 1 task ID (or null)
-- `calendar_events` — existing `{task_id → {event_id, start, end}}` map (may be absent)
+- the `id` of each row
+- `calendar_events` — existing `{task_id → {event_id, start, end}}` map (may be empty)
+
+Step 9 writes onto today's record. If the day has none yet (only carried tasks), save the menu first: `python3 automations/scripts/web_write.py store-menu`.
 
 ---
 
 ## Step 2 — Resolve task sizes, titles, and project
 
-For each of the 3 task IDs, pull the full task record:
+For each chosen task ID, pull the full task record:
 
 ```bash
 jq -c --arg id "$TASK_ID" 'select(.id == $id)' 6-tasks/_data/tasks.ndjson
@@ -120,9 +109,7 @@ cat > /tmp/focus-payload.json <<EOF
   "now":  "$NOW",
   "busy_events": [ ... normalized events ... ],
   "tasks": [
-    {"id": "$CRITICAL1_ID", "size": "$CRITICAL1_SIZE"},
-    {"id": "$CRITICAL2_ID", "size": "$CRITICAL2_SIZE"},
-    {"id": "$BONUS_ID",     "size": "$BONUS_SIZE"}
+    {"id": "$TASK_ID", "size": "$TASK_SIZE"}, ...
   ]
 }
 EOF
@@ -138,16 +125,15 @@ Parse `placements` and `unscheduled` from the output. The scheduler drops any fr
 Show the user a human-readable summary:
 
 ```
-Proposed schedule for 2026-04-20:
-  ⭐ Critical 1 — 8:00–8:15 AM — Process inbox backlog
-  ⭐ Critical 2 — 12:00–12:30 PM — Update <document>
-  Bonus       — 5:00–5:15 PM — Set up email labels
+Proposed schedule for 2025-04-20:
+  8:00–8:15 AM — Process inbox backlog
+  12:00–12:30 PM — Update <document>
 ```
 
 If any tasks are in `unscheduled`, list them with a warning:
 ```
 ⚠️ Couldn't schedule:
-  - task-20260412-018 — Update <document> (no 30-min slot free today)
+  - Update <document> (no 30-min slot free today)
 ```
 
 Ask the user to confirm or swap any slot.
@@ -161,7 +147,7 @@ For each placement, classify:
 - **Update in place:** task has an entry in `calendar_events` with an `event_id`. Use MCP `update_event` with the new start/end. Refresh the title (impact/urgency/size may have changed).
 - **Create:** task has no `calendar_events` entry. Use MCP `create_event`.
 
-For any task ID in the existing `calendar_events` map but NOT in today's focus set (user swapped a task mid-day): use MCP `delete_event` to remove the orphan.
+For any task ID in the existing `calendar_events` map but NOT in today's chosen tasks (put back or skipped mid-day): use MCP `delete_event` to remove the orphan.
 
 ---
 
@@ -169,11 +155,9 @@ For any task ID in the existing `calendar_events` map but NOT in today's focus s
 
 For each placement, construct:
 
-**Title:**
-- Critical: `PFC - ⭐ [{AA-S}] {description} [{task-id}]`
-- Bonus:    `PFC - Bonus: [{AA-S}] {description} [{task-id}]`
+**Title:** `PFC - ⭐ [{AA-S}] {description} [{task-id}]`
 
-The literal `PFC - ` prefix leads every title so the calendar sorts and filters system-generated events cleanly, and so you can tell at a glance which events this repo created versus which you made yourself. It comes before the emoji, always. Applies to every event any skill here creates — focus blocks, the 2+1 anchor slots, check-in reminders, batch-scheduled series. Never rename one of your own existing events into this namespace.
+The literal `PFC - ` prefix leads every title so the calendar sorts and filters system-generated events cleanly, and so you can tell at a glance which events this repo created versus which you made yourself. It comes before the emoji, always. Applies to every event any skill here creates — focus blocks, check-in reminders, batch-scheduled series. Never rename one of your own existing events into this namespace.
 
 Letter code: impact + urgency + size, each mapped high→A, medium→B, low→C, and size verbatim (S/M/L). Example: high impact + high urgency + small → `AA-S`.
 
@@ -185,7 +169,7 @@ task-id: {task.id}
 project: {task.project}       ← line only included if task.project != "none"
 ```
 
-**Color ID:** all PFC-scheduled events use `"5"` (banana). One color is the visual signature that an event came from the PFC system — never vary it by tier (critical vs bonus). The `PFC - ` prefix is the text counterpart of that signature; the tier marker after it (`⭐` vs `Bonus:`) carries the tier distinction.
+**Color ID:** all PFC-scheduled events use `"5"` (banana). One color is the visual signature that an event came from the PFC system — never vary it by priority. The `PFC - ` prefix is the text counterpart of that signature.
 
 **Calendar:** primary (omit the `calendarId` argument on MCP calls to target primary).
 
@@ -247,4 +231,4 @@ git commit -m "focus: schedule $DATE"
 git push
 ```
 
-If events failed to create (MCP error), skip the NDJSON write. Surface the failure to the user — the focus picks themselves remain unchanged.
+If events failed to create (MCP error), skip the NDJSON write. Surface the failure to the user — what they chose is unchanged.

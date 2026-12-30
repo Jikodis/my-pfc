@@ -102,14 +102,17 @@ HOME = {
               "levers": [{"label": "REM", "value": "90m", "mark": "RED", "on": 3, "n": 30},
                          {"label": "Bedtime", "value": "10:30 PM", "mark": "GREEN", "on": 9, "n": 30}]},
     "rate_target": {"date": "2025-01-03", "unrated": True},
-    "picks": {"critical": [{"id": "t1", "title": "Write the letter", "done": False},
-                           {"id": "t2", "title": "Renew the passport", "done": True}],
-              "bonus": {"id": "t3", "title": "Read a chapter", "done": False}},
+    "menu": {"date": "2025-01-04", "stored": True,
+             "on_it": [{"id": "t1", "title": "Write the letter", "flag": None, "from_yesterday": False}],
+             "ranked": [{"id": "t2", "title": "Renew the passport", "flag": None, "quick": True}],
+             "back": [{"id": "t3", "title": "Read a chapter", "flag": None, "label": "never shown before"}]},
+    "tomorrow_menu": None,
     "needs_you": [], "handoffs": [{"id": "t9", "title": "x"}],
-    "habits": [{"id": "read-15-min", "title": "Read 15 min", "cadence": "daily", "logged_today": False},
-               {"id": "morning-walk", "title": "Morning walk", "cadence": "daily", "logged_today": True},
-               {"id": "sleep-on-time", "title": "Sleep on time", "cadence": "daily", "auto_derived": True},
-               {"id": "system-review", "title": "System review", "cadence": "monthly", "logged_today": False}],
+    "habits": [{"id": "read-15-min", "title": "Read 15 min", "cadence": "daily", "state_today": "not_yet", "logged_today": False},
+               {"id": "morning-walk", "title": "Morning walk", "cadence": "daily", "state_today": "done", "logged_today": True},
+               {"id": "sleep-on-time", "title": "Sleep on time", "cadence": "daily", "state_today": "no_data", "auto_derived": True},
+               {"id": "system-review", "title": "System review", "cadence": "monthly", "state_today": "not_yet", "logged_today": False}],
+    "hand_habit": {"id": "family-dinner", "title": "Family dinner", "light": "yellow", "set_on": "2025-01-10", "age": "set 5 days ago"},
     "week": [{"date": "2025-01-04", "events": [{"start": "2025-01-04T12:00:00-07:00", "title": "Lunch"}]}],
     "focuses": {"foundation": [{"focus_id": "f1", "title": "Sleep", "light": "red", "parked": False,
                                 "primary": {"completed": 9, "target": 28}}], "pursuit": [], "consuming": []},
@@ -126,20 +129,21 @@ HOME = {
 }
 
 
-REVIEW = {"id": "project-progress", "label": "Project progress review", "tier": "monthly", "overdue_days": 3,
-          "due_count": 4, "intro": "A monthly review.",
+REVIEW = {"id": "values-alignment", "label": "Values alignment", "tier": "monthly", "big": None,
+          "intro": "A monthly review.",
           "sections": [{"kind": "choices", "title": "Active projects", "options": ["On track", "Stuck", "Park", "Done"],
-                        "rows": [{"id": "p1", "title": "Project Foo", "detail": "20% done"}], "note": True, "hint": None,
-                        "more": 0},
+                        "rows": [{"id": "p1", "title": "Project Foo", "detail": "20% done"}], "note": True, "hint": None},
                        {"kind": "prompt", "id": "why", "question": "What is in the way?", "lines": 3}]}
 
 
 TASKS = [{"id": f"task-{n}", "description": f"Task number {n}", "code": "AB", "project_name": None,
           "area": "health", "deadline": None} for n in range(40)]
 
+NO_TASKS = {"list": [], "work": [], "projects": []}
+
 
 def _pages():
-    return rp.build_pages(HOME, {"1 - Today": [{"at": "2025-01-04T09:00", "page": "1 - Today", "text": "Saved: rated Friday 4/4/4"}]}, review=REVIEW, tasks=TASKS)
+    return rp.build_pages(HOME, {"1 - Today": [{"at": "2025-01-04T09:00", "page": "1 - Today", "text": "Saved: rated Friday 4/4/4"}]}, review=REVIEW, lists={**NO_TASKS, 'list': TASKS})
 
 
 def _kinds(page):
@@ -152,26 +156,19 @@ def test_pages_follow_the_web_order_and_list_only_what_a_pen_can_change():
     assert _kinds(inbox) == [("inbox", None)]
     # left column first: the rating rows (with the web card's optional row), the
     # daily habit still to log (logged and automatic ones have no box), the monthly
-    # habit, the note box (an unrated day: Week moves under the 2+1 to make room);
-    # then the open picks, each with done and swap boxes (the done pick has none)
+    # habit, the note box (an unrated day: Week moves under the menu to make room);
+    # then one done box for every menu row
     assert _kinds(today) == [("rating", "energy"), ("rating", "mood"), ("rating", "focus"),
                              ("rating", "hyperfocused"), ("habit", "read-15-min"),
-                             ("habit", "system-review"), ("note", "Today"), ("task", "t1"), ("swap", "t1"), ("task", "t3"), ("swap", "t3")]
+                             ("habit", "system-review"), ("note", "Today"), ("task", "t1"), ("task", "t2"), ("task", "t3")]
     assert all(m["date"] == "2025-01-03" for m in today.marks if m["kind"] == "rating")
     assert [m["kind"] for m in quarter.marks] == ["park", "note"]
     assert _kinds(always) == [("area", "health"), ("area", "career"), ("note", "Always")]
-    assert _kinds(review) == [("review-skip", "project-progress"), ("review-row", "p1"), ("review-prompt", "why")]
+    assert _kinds(review) == [("review-skip", "values-alignment"), ("review-row", "p1"), ("review-prompt", "why")]
     for page in (inbox, today, quarter, always, review):
         for m in page.marks:
             x0, y0, x1, y1 = m["box"]
             assert 0 <= x0 < x1 <= rp.W and 0 <= y0 < y1 <= rp.H, (page.name, m)
-
-
-def test_suggestions_get_pick_boxes_with_the_days_picks():
-    h = dict(HOME, suggested=[{"id": "s1", "title": "Fix the gate"}], pick_date="2025-01-04",
-             picks=dict(HOME["picks"], critical_ids=["t1", "t2"], bonus_id="t3"))
-    pick = next(m for m in rp.build_pages(h, {}, review=None, tasks=[])[1].marks if m["kind"] == "pick")
-    assert (pick["id"], pick["date"], pick["critical"], pick["bonus"]) == ("s1", "2025-01-04", ["t1", "t2"], "t3")
 
 
 def test_the_task_list_runs_over_several_pages_with_every_task_once():
@@ -198,11 +195,11 @@ def test_task_page_ticks_drops_and_notes():
 
 def test_a_rated_day_has_no_rating_rows():
     h = dict(HOME, rate_target={"date": "2025-01-03", "unrated": False})
-    assert not [m for m in rp.build_pages(h, {}, review=None, tasks=[])[1].marks if m["kind"] == "rating"]
+    assert not [m for m in rp.build_pages(h, {}, review=None, lists=NO_TASKS)[1].marks if m["kind"] == "rating"]
 
 
 def test_no_review_due_draws_an_empty_review_page():
-    assert rp.build_pages(HOME, {}, review=None, tasks=[])[4].marks == []
+    assert rp.build_pages(HOME, {}, review=None, lists=NO_TASKS)[4].marks == []
 
 
 # ---------------------------------------------------------------- reading → writes
@@ -214,25 +211,14 @@ def _spot(marks, kind, key=None):
 def test_plan_writes_turns_a_today_reading_into_web_write_commands():
     marks = _pages()[1].marks
     reading = rs.parse_reading('Sure: {"ratings": {"energy": 4, "mood": 3, "focus": 5, '
-                               '"hyperfocused": "No"}, "ticked": [%d, %d, %d, 99], "areas": [], '
+                               '"hyperfocused": "No"}, "ticked": [%d, %d, 99], "areas": [], '
                                '"notes": ["Make reading 20 minutes", " "], "other": ""}'
-                               % (_spot(marks, "habit"), _spot(marks, "task", "t3"), _spot(marks, "swap", "t1")))
+                               % (_spot(marks, "habit"), _spot(marks, "task", "t3")))
     assert [c for c, _ in rs.plan_writes(reading, marks)] == [
         ["rate-day", "2025-01-03", "4", "3", "5", "hyper:no"],
         ["log-habit", "read-15-min", "2025-01-04"],
         ["complete-task", "t3"],
-        ["drop-pick", "2025-01-04", "t1"],
         ["trello-inbox", "From the Today page: Make reading 20 minutes"]]
-
-
-def test_a_swap_and_a_suggestion_ticked_together_replace_the_pick():
-    h = dict(HOME, suggested=[{"id": "s1", "title": "Fix the gate"}], pick_date="2025-01-04",
-             picks=dict(HOME["picks"], critical_ids=["t1", "t2"], bonus_id="t3"))
-    marks = rp.build_pages(h, {}, review=None, tasks=[])[1].marks
-    reading = {"ratings": {}, "ticked": [_spot(marks, "swap", "t1"), _spot(marks, "pick", "s1")], "areas": [],
-               "notes": [], "review": {}, "other": ""}
-    assert [c for c, _ in rs.plan_writes(reading, marks)] == [
-        ["drop-pick", "2025-01-04", "t1"], ["set-picks", "2025-01-04", "t2", "s1", "bonus:t3"]]
 
 
 def test_quarter_and_always_readings():
@@ -253,12 +239,12 @@ def test_review_answers_go_to_pfc_review_as_one_form_and_misreads_are_dropped():
                "review": {"choices": {"1": "Stuck"}, "notes": {"1": "waiting on a reply"},
                           "prompts": {"2": "No quiet time", "7": "x"}}}
     (cmd, _), = rs.plan_writes(reading, marks)
-    assert cmd[:2] == ["review", "project-progress"]
-    assert json.loads(cmd[2]) == {"review": "project-progress", "choices": {"p1": "Stuck"},
+    assert cmd[:2] == ["review", "values-alignment"]
+    assert json.loads(cmd[2]) == {"review": "values-alignment", "choices": {"p1": "Stuck"},
                                   "notes": {"p1": "waiting on a reply"}, "prompts": {"why": "No quiet time"},
                                   "shown": ["p1"]}
     misread = dict(reading, review={"choices": {"1": "Stck"}})
-    assert [c for c, _ in rs.plan_writes(misread, marks)] == [["stamp-review", "project-progress"]]
+    assert [c for c, _ in rs.plan_writes(misread, marks)] == [["stamp-review", "values-alignment"]]
 
 
 def test_a_partial_rating_is_never_saved():
@@ -316,7 +302,7 @@ def test_every_page_shows_the_agent_replies_and_the_today_page_fits():
     # nothing runs off the bottom, rated or not
     for unrated in (True, False):
         h = dict(HOME, rate_target={"date": "2025-01-03", "unrated": unrated})
-        page = rp.build_pages(h, {}, review=None, tasks=[])[1]
+        page = rp.build_pages(h, {}, review=None, lists=NO_TASKS)[1]
         assert page.im.crop((0, rp.H - 16, rp.W, rp.H)).convert("L").getextrema()[0] > 200
 
 
@@ -324,7 +310,7 @@ def test_replies_are_kept_per_page_and_review_questions_are_read_from_a_table(tm
     import remarkable_replies as rr
     store, now = tmp_path / "r.ndjson", datetime(2025, 1, 5, 8, 0, tzinfo=rr.TZ)
     rr.add("Today", "Saved: habit: Read 15 min", store, now)
-    rr.add("4 - Review", "Saved your project-progress answers", store, now)
+    rr.add("4 - Review", "Saved your values-alignment answers", store, now)
     assert [r["text"] for r in rr.recent("1 - Today", store, now)] == ["Saved: habit: Read 15 min"]
     assert rr.recent("1 - Today", store, now + timedelta(hours=rr.KEEP_HOURS + 1)) == []
     table = "| # | Question | Default if no answer |\n|---|---|---|\n| 1 | Which book? | The first one listed |"
@@ -351,6 +337,45 @@ def test_reply_pages_match_the_drawn_pages():
     import remarkable_replies as rr
     assert rr.PAGES == rp.PAGE_NAMES
     assert rr.page_of("Today") == "1 - Today" and rr.page_of("5 - Tasks, page 3") == "5 - Tasks"
+
+
+def _task_repo(root, monkeypatch):
+    import home_data
+    monkeypatch.setattr(rp, "SCRIPT_DIR", root / "automations/scripts")
+    monkeypatch.setattr(home_data, "REPO", root)
+    for rel, rows in {
+        "5-projects/_data/projects.ndjson": [
+            {"id": "proj-1", "name": "Shed", "active": True, "status": "active", "total_parts": 4, "completed_parts": 1},
+            {"id": "proj-2", "name": "Taxes/2025", "active": True, "status": "active", "critical": True},
+            {"id": "proj-3", "name": "Later", "active": False, "status": "parked"}],
+        "6-tasks/_data/tasks.ndjson": [
+            {"id": "t1", "status": "open", "description": "Second lesson", "project": "proj-1", "sequence": 2},
+            {"id": "t2", "status": "open", "description": "First lesson", "project": "proj-1", "sequence": 1},
+            {"id": "t3", "status": "open", "description": "Errand", "project": "none", "impact": "low", "urgency": "low"},
+            {"id": "t4", "status": "open", "description": "Top errand", "impact": "high", "urgency": "high"},
+            {"id": "t5", "status": "open", "description": "Report", "work": True},
+            {"id": "t6", "status": "open", "description": "Resting", "project": "proj-3"},
+            {"id": "t7", "status": "done", "description": "Done"}]}.items():
+        path = root / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("".join(json.dumps(r) + "\n" for r in rows))
+
+
+def test_each_active_project_and_the_work_tasks_get_a_page(tmp_path, monkeypatch):
+    import remarkable_replies as rr
+    _task_repo(tmp_path, monkeypatch)
+    names = ["5 - Work", "6 - Critical - Taxes 2025", "7 - Shed"]
+    assert rp.page_names() == rp.PAGE_NAMES + names
+    docs = {d.name: d for d in rp.build_pages(HOME, {}, review=None)}
+    assert list(docs) == rp.PAGE_NAMES + names
+    ids = lambda name, kind="task": [m["id"] for p in docs[name].pages for m in p.marks if m["kind"] == kind]
+    assert ids("5 - Tasks") == ["t4", "t3"] and ids("7 - Shed") == ["t2", "t1"] and ids("6 - Critical - Taxes 2025") == []
+    assert ids("5 - Work", "moved") == ["t5"] and ids("5 - Work", "drop") == []
+    assert rr.page_of("Work") == "5 - Work" and rr.page_of("Taxes 2025") == "6 - Critical - Taxes 2025"
+    marks = docs["5 - Work"].pages[0].marks
+    moved = next(i for i, m in enumerate(marks) if m["kind"] == "moved")
+    reading = {"ratings": {}, "ticked": [moved], "areas": [], "notes": [], "other": ""}
+    assert (["move-to-work", "t5"], "moved to work: Report") in rs.plan_writes(reading, marks)
 
 
 # ---------------------------------------------------------------- duplicate pages

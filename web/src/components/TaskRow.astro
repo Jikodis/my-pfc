@@ -1,0 +1,96 @@
+---
+/**
+ * One task as a card: priority code, title, tags and, when it is open, its buttons.
+ * The Tasks, Projects and Work pages all draw their tasks with it.
+ */
+import ActionButton from './ActionButton.astro'
+import { daysBetween, deadlineLabel, formatDateLong } from '../lib/dates'
+import { PROMPTS, chatPrompt } from '../lib/chat/prompts'
+import { idTooltip } from '../lib/format'
+import { NO_PRIORITY, code } from '../lib/priority'
+import { areaLabel } from '../lib/text'
+import { checklist } from '../lib/work'
+import type { Task } from '../lib/types'
+
+interface Props {
+  t: Task
+  /** The row's place in the server's order, which the sort control reads. */
+  i: number
+  today: string
+  archive?: boolean
+  slipping?: boolean
+  /** A project name to show on the row. */
+  project?: string
+  /** The project's next step, the one on the home page. */
+  next?: boolean
+  /** On the Work tab: Copy and Moved in place of the day's buttons. */
+  work?: boolean
+}
+const { t, i, today, archive = false, slipping = false, project = '', next = false, work = false } = Astro.props
+// What the row's chat buttons put in the box. The title is the task's description.
+const ask = (template: string) => chatPrompt(template, { title: t.description, id: t.id })
+---
+<li class="task" data-id={t.id} data-priority={i} data-deadline={t.deadline ?? ''} data-area={t.area ?? ''}
+  data-size={t.size ?? ''} data-created={t.created ?? ''}>
+  <span class={`prio prio-${code(t).charAt(0).toLowerCase()}`} title="Priority code: impact, then urgency">{code(t) === NO_PRIORITY ? '–' : code(t)}</span>
+  <div class="task-main">
+    <p class="task-title" title={idTooltip(t.id, t.notes)}>
+      {t.description}
+      {next && <> <span class="tag tag-next">Next step</span></>}
+      {slipping && <> <span class="tag flag">slipping</span></>}
+    </p>
+    <p class="task-meta">
+      {t.area && <span class="tag">{areaLabel(t.area)}</span>}
+      {t.size && <span class="tag">{t.size}</span>}
+      {project && <span class="sub">{project}</span>}
+      {t.agent_doable === 'yes' && <span class="tag tag-agent">An agent can do it</span>}
+      {t.agent_doable === 'partly' && <span class="tag">Agent can do part</span>}
+      {t.deferred && <span class="tag">Deferred</span>}
+      {/* The label is what a person acts on; the date itself is in the tooltip. */}
+      {t.deadline && (
+        <span class={daysBetween(today, t.deadline) < 0 ? 'overdue' : 'sub'} title={formatDateLong(t.deadline)}>{deadlineLabel(today, t.deadline)}</span>
+      )}
+      <span class="sub" title={`Created ${formatDateLong(t.created)}`}>
+        {archive ? (t.dropped ? `Dropped ${formatDateLong(t.dropped)}` : `Completed ${formatDateLong(t.completed ?? '')}`) : `${daysBetween(t.created, today)} days old`}
+      </span>
+    </p>
+  </div>
+  {!archive && (
+    <div class="task-acts">
+      {work ? (
+        <>
+          <button type="button" class="act" data-copy={checklist([t])} aria-label={`Copy: ${t.description}`}>Copy</button>
+          <ActionButton action="move-to-work" id={t.id} label="Moved" name={t.description} />
+        </>
+      ) : t.agent_doable === 'yes' ? (
+        <button type="button" class="hand-off" data-chat-prompt={ask(PROMPTS.handOff)} aria-label={`Hand to agent: ${t.description}`}>Hand to agent</button>
+      ) : (
+        <ActionButton action="choose" id={t.id} label="I'll do this today" name={t.description} extra={today} />
+      )}
+      <ActionButton action="complete-task" id={t.id} label="Done" name={t.description} confirm="Mark done?">
+        <button type="button" class="act" data-chat-prompt={ask(PROMPTS.complete)} aria-label={`Done in chat: ${t.description}`}>Done in chat</button>
+        {/* Inside Done's row of buttons, so it wraps with them. */}
+        <ActionButton action="drop-task" id={t.id} label="Drop" name={t.description} confirm="Drop it? (won't do)" />
+      </ActionButton>
+    </div>
+  )}
+</li>
+
+<style is:global>
+  .task-list { list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:8px; }
+  .task { display:grid; grid-template-columns:44px minmax(0, 1fr) auto; gap:14px; align-items:start; background:var(--card); border:1px solid var(--border); border-radius:12px; padding:14px 16px; }
+  @container (max-width: 760px) { .task { grid-template-columns:44px minmax(0, 1fr); } .task-acts { grid-column:2; justify-content:flex-start; } }
+  /* The priority code, strongest drawn strongest: A filled, B outlined, C and none quiet. */
+  .prio { width:44px; height:36px; border-radius:8px; display:inline-flex; align-items:center; justify-content:center; font-weight:800; font-size:14px; letter-spacing:.04em; border:1px solid var(--border); color:var(--sub); background:var(--bg); }
+  .prio-a { background:var(--ink); border-color:var(--ink); color:var(--bg); }
+  .prio-b { border:2px solid var(--ink); color:var(--ink); background:var(--card); }
+  .task-title { margin:0 0 6px; font-size:16px; font-weight:600; line-height:1.35; text-wrap:pretty; }
+  .task-meta { margin:0; display:flex; flex-wrap:wrap; align-items:center; gap:6px 10px; font-size:13px; }
+  .task-meta .sub, .task-meta .overdue { font-size:13px; }
+  .tag-agent { background:var(--blue-t); border-color:var(--blue-t); color:var(--card); }
+  .tag-next { border-color:var(--ink); font-weight:700; }
+  .task-acts { display:flex; flex-wrap:wrap; align-items:flex-start; justify-content:flex-end; gap:6px; max-width:360px; }
+  button.hand-off { background:var(--blue-t); border-color:var(--blue-t); color:var(--card); font-weight:700; font-size:13px; padding:5px 12px; }
+  .task-acts button.act-write[data-write-action="choose"] { background:var(--ink); color:var(--bg); }
+  .task-acts button.act-write[data-write-action="drop-task"] { border-color:var(--border); color:var(--sub); font-weight:500; }
+</style>

@@ -38,7 +38,7 @@ commit_days() { git log --since="$D90" --format=%ad --date=short -- "$@" 2>/dev/
 
 echo "rating (daily):      $(jq -r 'select(.rating != null) | .date' data/day-tracking.ndjson 2>/dev/null | days)"
 echo "habits (daily):      $(jq -r 'select((.source // "") | endswith("-derived") | not) | .date' 7-habits/_data/habits-daily.ndjson 2>/dev/null | days)"
-echo "2+1 (daily):         $(jq -r 'select(((.critical // []) | length) > 0) | .date' 6-tasks/_data/daily-focus.ndjson 2>/dev/null | days)"
+echo "Menu choices:        $(jq -r 'select(((.chosen // .critical // []) | length) > 0) | .date' 6-tasks/_data/daily-focus.ndjson 2>/dev/null | days)"
 echo "reviews (weekly):    $(commit_days data/review-ledger.ndjson | days)"
 echo "focus (weekly):      $(commit_days 4-focus/_data/focus.ndjson | days)"
 echo "task capture:        $(jq -r '.created // empty' 6-tasks/_data/tasks.ndjson 6-tasks/_data/tasks-archive.ndjson 2>/dev/null | days)"
@@ -64,7 +64,7 @@ Each line prints two numbers: days used in the last 30, and days used in days 31
 The verdict is a starting point. Override it with judgment, and say why in one line:
 
 - **Inputs before design** (Step 6): a feature that died the same week sleep or exercise fell off is input-side, not "change feature".
-- **Core features** (day rating, habits, the 2+1, reviews, the focus re-pick, projects) feed the current focuses and visions. Mark them "should be using". A core feature never gets "retire"; it gets a lighter route.
+- **Core features** (day rating, habits, the task menu, reviews, the focus re-pick, projects) feed the current focuses and visions. Mark them "should be using". A core feature never gets "retire"; it gets a lighter route.
 - **Habits:** a red habit that feeds a focus is that focus's real problem. Two causes look the same in the data: the user does it and doesn't log it, or doesn't do it. Ask which before changing the target.
 - **On-demand features** are flagged only when they have gone a full 90 days unused *and* something they exist for happened (a slipping task never revived).
 
@@ -221,8 +221,8 @@ fi
 
 echo "=== CADENCES ==="
 # The daily spine is the evening check-in. The weekly/monthly/quarterly rituals are gone —
-# their work is the rolling ledger (data/review-ledger.ndjson), which drips ≤2 due items
-# per evening and is worked one review at a time by /pfc-review. So cadence freshness is (a) how recent
+# their work is the rolling ledger (data/review-ledger.ndjson), worked one review at a
+# time on every surface. No surface shows lateness, so this is the one place it is read. So cadence freshness is (a) how recent
 # the newest evening check-in is and (b) how backed-up the ledger is. Do NOT key off
 # notes/weekly/ or notes/monthly/ — those are archival and nothing writes to them.
 
@@ -268,6 +268,13 @@ if [ -s data/review-ledger.ndjson ]; then
   echo "review_ledger_weekly_max_overdue:${WEEKLY_MAX_OVERDUE:-0}"
   echo "review_ledger_quarterly_max_cadences_late:${QUARTERLY_MAX_CADENCES:-0}"
   # Name the due items so the report can point at them, most-overdue first.
+  # Big-review parts left unanswered in the last 100 days, agent-run reviews that keep
+  # failing, and flags still waiting for an answer.
+  jq -r --arg t "$TODAY" '
+    (($t | strptime("%Y-%m-%d") | mktime) - 8640000 | strftime("%Y-%m-%d")) as $cut
+    | ((.missed // [])[] as $d | select($d >= $cut) | "review_missed:\(.id):\($d)"),
+      (select((.failed_on // []) | length > 0) | "review_failing:\(.id):\(.failed_on | length)"),
+      (select(.flag) | "review_flag_waiting:\(.id)")' data/review-ledger.ndjson
   echo "$LEDGER_STATS" | awk -F'\t' '$4 >= 0 {print "review_due:" $1 ":" $2 ":overdue_days=" $4}' | sort -t= -k2 -rn
 else
   echo "review_ledger_items:no-ledger"
@@ -528,27 +535,37 @@ for f in 6-tasks/_data/tasks.ndjson 7-habits/_data/habits-daily.ndjson \
 done
 
 echo "=== FOCUS VEHICLES ==="
-# A focus red 4+ weeks running has survived two four-way choices unchanged —
-# that is a decision not being made, not a habit not being done.
+# A focus red 4+ weeks running is a decision not being made, not a habit not being done.
+python3 automations/scripts/focus_slots.py >/dev/null 2>&1 || echo "focus_slot_overfull"
+jq -r --arg t "$(TZ="${LOCAL_TZ:-America/Denver}" date -d '14 days ago' '+%Y-%m-%d')" \
+  'select(.status=="trying" and (.review_on // "9999") < $t) | "what_works_unchecked:\(.feature):\(.review_on)"' data/what-works.ndjson 2>/dev/null
 python3 automations/scripts/focus_status.py 2>/dev/null \
   | jq -r '.[] | select(.weeks_red >= 4) | "focus_stuck:\(.weeks_red):\(.title)"' \
   || echo "focus_stuck:unavailable"
 ```
 
-### Orphaned labeled emails (Gmail connector only)
+### Work tasks not moved yet
 
-Every labeled inbox email is supposed to become a task — `pfc-email-triage` Step 0 reconciles both directions and the evening check-in runs it daily. An email carrying a priority label with no linked task means the pipeline has not run (or failed silently), and the user has decided something matters and then lost it.
+They are on one page only, so an old one is easy to miss:
+
+```bash
+CUT=$(date -d "$(TZ="${LOCAL_TZ:-America/Denver}" date '+%Y-%m-%d') -14 days" '+%Y-%m-%d' 2>/dev/null || date -v-14d '+%Y-%m-%d')
+echo "work_tasks_waiting:$(jq -r --arg c "$CUT" 'select(.status == "open" and .work == true and .created < $c) | .id' 6-tasks/_data/tasks.ndjson | wc -l | tr -d ' ')"
+```
+
+### Orphaned starred emails (Gmail connector only)
+
+Every starred inbox email is supposed to become a task — `pfc-email-triage` Step 0 reconciles both directions and the evening check-in runs it daily. A starred email with no linked task means the pipeline has not run (or failed silently), and the user has decided something matters and then lost it.
 
 **Skip this check entirely if the Gmail connector is not available** — no connector is a setup choice, not a health failure.
 
-1. Search each tier, always with `in:inbox` (archived mail is out of scope):
-   `in:inbox label:AA`, `in:inbox (label:AB OR label:BA)`, `in:inbox (label:AC OR label:BB OR label:CA)`, `in:inbox (label:BC OR label:CB)`, `in:inbox label:CC`. Collect the thread ids.
+1. Search `in:inbox is:starred` (archived mail is out of scope). Collect the thread ids.
 2. Collect thread ids already linked to a task, live plus archive:
    ```bash
    jq -r 'select((.source_email_thread_id // null) != null) | .source_email_thread_id' \
      6-tasks/_data/tasks.ndjson 6-tasks/_data/tasks-archive.ndjson | sort -u
    ```
-3. Report labeled thread ids present in step 1 and absent from step 2 as `orphaned_labeled_emails:<count>`.
+3. Report starred thread ids present in step 1 and absent from step 2 as `orphaned_starred_emails:<count>`.
 
 ---
 
@@ -579,10 +596,12 @@ Use this table to determine status for each result:
 | Task classification coverage | `agent_doable_unset` = 0 | 1–5 unset | > 5 unset (capture is skipping the field; see `pfc-add-task`) |
 | Clone sync | `clone_sync` line has no `[ahead`/`behind` marker | `[behind N]` only (run `git pull --rebase`) | `[ahead N]` or `[ahead N, behind M]` (commits stranded on this clone: `git pull --rebase && git push`) |
 | Revive watchlist freshness | exit 0, 0 items ("Nothing slipping right now.") | exit 0, 1–5 items ("Some slippage — walk via `/pfc-revive` when convenient.") | exit non-zero (real bug — surface stderr), OR exit 0 with ≥ 6 items ("Heavy slippage — triage thresholds may need adjustment, or batch through `/pfc-revive` now.") |
-| Evening check-in freshness | `evening_checkin_last` ≤ 2d ago | 3–5d ago | > 5d ago or never (the daily spine has lapsed — and with it the review drip) |
+| Evening check-in freshness | `evening_checkin_last` ≤ 2d ago | 3–5d ago | > 5d ago or never (the daily spine has lapsed — and with it the reviews) |
 | Rating gaps, trailing 14d | `rating_gaps_14d_count` = 0 | 1–2 days unrated | 3+ days unrated (each is a day that is hard to reconstruct later; `scripts/hook-missing-checkin.sh` flags them at session start) |
 | Area check-in freshness | `area_checkins_fresh` ≥ 75% of `area_checkins_asked` (or `no-items`) | 40–74% | < 40% (most area lights rest on answers over a month old, or none: run the `life-wheel` review in `/pfc-review`) |
 | Rolling-review backlog | `review_ledger_due_count` ≤ 5 | 6+ due, OR `review_ledger_weekly_max_overdue` > 14 | `review_ledger_quarterly_max_cadences_late` ≥ 2 (a quarterly item is two full cadences past due — the re-pick was skipped, not delayed) |
+| Big reviews answered | no `review_missed:` lines | 1–3 lines | 4+ lines (the windows are not where you look; move them or shorten the parts) |
+| Agent-run reviews | no `review_failing:` lines | any at 1–2 days | any at 3+ days (a connector or a skill step is broken) |
 | Rolling-review first run | `review_ledger_never_run` = 0 | — | — (see the fresh-clone note below; never a FAIL on its own) |
 | Yearly checkin note | note exists for last year, OR not yet Feb 15 of current year | note missing and current date ≥ Feb 15 | — |
 | Habit logging blackout | `habit_blackout_longest_run` ≤ 1 | run of 2–4 days with no habit records at all | run of 5+ days (the logging loop stopped; per-habit rates in this window are meaningless) |
@@ -592,7 +611,8 @@ Use this table to determine status for each result:
 | Front of Mind — freshness | `grounding_newest_created` ≤ 60d ago | every active anchor older than 60d (the set has stopped cycling and reads as wallpaper) | — |
 | Front of Mind — volume | `grounding_active` ≤ `grounding_soft_cap` | over the soft cap (curate by retiring; the renderer warns but never truncates) | — |
 | Superman Pulse renderable | `pulse_renderable:yes` | `pulse_renderable:no` (the pulse board and TRMNL screen render empty, silently) | `pulse_renderable:error` (the builder itself is broken — surface the message) |
-| Orphaned labeled emails | 0, or Gmail connector unavailable (skip) | 1–4 labeled inbox emails with no linked task | 5+ (the email→task pipeline is not running) |
+| Work tasks waiting to be moved | none open with `work: true` over 14 days old | 1–4 | 5+ (copy them from the web Work tab, then mark them moved) |
+| Orphaned starred emails | 0, or Gmail connector unavailable (skip) | 1–4 starred inbox emails with no linked task | 5+ (the email→task pipeline is not running) |
 | TRMNL endpoint | `trmnl:not_configured` (skip), or `trmnl_endpoint:ok` | `trmnl_repo_sync_timer:not-found` while the endpoint is up (live endpoint, stale clone) | `trmnl_endpoint:unreachable` while `TRMNL_SERVE_TOKEN` is set (every screen is frozen) |
 | reMarkable pages freshness | `remarkable:not_configured` (skip), or every page uploaded ≤ 26h ago | a page uploaded 26–72h ago | a page uploaded > 72h ago, or `never` (the timer or the rmapi sign-in broke; the tablet shows stale pages) |
 | AI News freshness | `ainews:not_configured` (skip), or `last_decided` ≤ 3d ago | 4–13d ago | ≥ 14d ago (a source broke or the timer stopped). Always print the `ainews:skipped:` lines under the table so the user can spot a wrong skip |
@@ -612,7 +632,7 @@ Use this table to determine status for each result:
 
 Decide which story to tell from `review_ledger_never_run`:
 
-- **All items never run** → this is a fresh (or freshly re-seeded) system. Report it once, informationally: "Rolling reviews: N items, none run yet — the ledger starts here. The evening check-in will drip up to 2 per night, or run `/pfc-review` to start on them one at a time now." No WARN, no FAIL.
+- **All items never run** → this is a fresh (or freshly re-seeded) system. Report it once, informationally: "Rolling reviews: N items, none run yet — the ledger starts here. The evening check-in shows one at a time, or run `/pfc-review` to start now." No WARN, no FAIL.
 - **Some items never run, others stamped** → the system is live and those specific items have simply never come up. Name them; WARN only if the due count also crosses the threshold above.
 - **All items stamped, some overdue** → a genuine backlog. Apply the eval table normally.
 
@@ -652,7 +672,9 @@ Report as its own table — `Surface | Last written | Verdict` — and say **"po
 
 ### Focus stuck red
 
-For each `focus_stuck:` line: 🔴. A focus whose primary vehicle has been red 4+ weeks has already passed through two `focus-accuracy` reviews without a four-way choice being made. Name it and point at `/pfc-focus`. `focus_stuck:unavailable` is 🟡, not a failure — it means `focus_status.py` could not run.
+For each `focus_stuck:` line: 🔴. A focus that has been red 4+ weeks needs the four-way choice. Name it and point at `/pfc-focus`. `focus_stuck:unavailable` is 🟡, not a failure — it means `focus_status.py` could not run. `focus_slot_overfull` is 🔴: run `python3 automations/scripts/focus_slots.py` and park one. `what_works_unchecked:` is 🟡: a change being tried went two weeks past its check, so the weekly `not-moving` review is not being done.
+
+**Do not propose a feature change here that `data/what-works.ndjson` already holds**: one being tried waits for its check, and one marked `did-not-work` is not offered again. `python3 automations/scripts/not_moving.py --candidates` lists what that review will bring up.
 
 ## Step 3 — Output table
 
@@ -725,7 +747,7 @@ This turns audit data into an actionable suggestion rather than a flat report. D
 | Values missing | Recreate 1-values/values.md with your top values |
 | Area statement missing | Ask Claude to draft one, then review |
 | Area statement stale | Update the statement.md for that area |
-| Too many active projects | Archive one project or move it to on-deck |
+| Too many active projects | Park one project (at most 4 are active) |
 | Stale active project (0%, old) | Ask: progress it, park it, or cut it? |
 | No daily habits defined | Add to config/habit_schema.yaml |
 | Daily habit logging gap (no entries N+ days) | Run /pfc-evening-checkin or /pfc-log-habit. **Do NOT backfill `completed:false` for the silent days** — absence is not a miss. |
@@ -734,7 +756,7 @@ This turns audit data into an actionable suggestion rather than a flat report. D
 | Daily habit duplicates | Ask Claude to dedupe 7-habits/_data/habits-daily.ndjson by (habit_id, date) |
 | No monthly habits defined | Add to config/habit_schema.yaml under `monthly_habits:` or accept empty |
 | Monthly habit logging gap | Run /pfc-log-habit when one happens this month |
-| Monthly habit logged but 0 completions | Review via the `monthly-habits` rolling review (`/pfc-review`) — habit may need to be cut or rescoped |
+| Monthly habit logged but 0 completions | It comes up in the `not-moving` review (`/pfc-review not-moving`) — habit may need to be cut or rescoped |
 | Day tracker gaps | Run /pfc-log-day for each missing date |
 | Health fetch not writing | Run `python3 automations/scripts/auto_fetch_health.py` to test; check tokens |
 | Phantom task dates | Ask Claude to strip completed field from open tasks |
@@ -743,8 +765,8 @@ This turns audit data into an actionable suggestion rather than a flat report. D
 | Revive watchlist — 1–5 items slipping | Run `/pfc-revive` when convenient to walk the watchlist and triage each item |
 | Revive watchlist — ≥ 6 items slipping | Batch through `/pfc-revive` now, or revisit the signal thresholds in `automations/scripts/revive_watchlist.py` if the volume looks systemic rather than real slippage |
 | Revive watchlist — helper errored | Capture stderr and investigate `automations/scripts/revive_watchlist.py` — real bug, not a data issue |
-| Evening check-in lapsed (> 5d) | Run /pfc-evening-checkin — the daily spine drives the review drip; when it lapses, nothing surfaces and the ledger backs up |
-| Rolling-review backlog (6+ due, or a weekly item > 14d overdue) | Run /pfc-review and keep saying "next" to work the backlog one review at a time, instead of waiting for 2-per-night to catch up |
+| Evening check-in lapsed (> 5d) | Run /pfc-evening-checkin — without the web page, it is where the reviews come up |
+| Rolling-review backlog (6+ due, or a weekly item > 14d overdue) | Run /pfc-review and ask for another until you have had enough; if it stays backed up, lengthen a `cadence_days` |
 | Rolling-review quarterly item ≥ 2 cadences late | Run /pfc-review — a quarterly item this late means a whole season's re-pick was skipped, not delayed (`focus-repick`, `vision-brainstorm`, `strengths-refresh`) |
 | Yearly checkin note missing (past Feb 15) | Run /pfc-yearly-checkin — note should exist for last year by Feb 15 of the new year |
 | Health tokens missing | Run `python3 automations/scripts/google_health_auth.py` |
@@ -757,7 +779,7 @@ This turns audit data into an actionable suggestion rather than a flat report. D
 | Front of Mind all anchors > 60d old | Run /pfc-render-trello after curating `data/grounding.ndjson` — retire what is no longer front-of-mind and add what is. A set that never cycles goes invisible |
 | Front of Mind over soft cap | Curate by retiring (`status: retired` + `retired_date`), never by truncating — the renderer shows everything and only warns |
 | Superman Pulse renders empty | No recent day-tracking record carries a `health` block. Check the health fetch (`python3 automations/scripts/google_health_fetch.py`) and its timer; until one lands, the Trello Body first levers and the pfc-pulse screen are blank with no error shown anywhere |
-| Orphaned labeled emails | Run /pfc-email-triage — Step 0 reconciles both directions and creates the missing tasks. Recurring orphans mean the evening check-in's Step 0c is not running |
+| Orphaned starred emails | Run /pfc-email-triage — Step 0 reconciles both directions and creates the missing tasks. Recurring orphans mean the evening check-in's Step 0c is not running |
 | TRMNL endpoint unreachable | `systemctl --user status pfc-trmnl-serve.service`, then `journalctl --user -u pfc-trmnl-serve -n 30`. Every screen is frozen on its last payload until it comes back |
 | reMarkable pages stale | `journalctl --user -u pfc-remarkable-sync -n 50`. "rmapi ls failed" means the sign-in expired: redo `docs/remarkable.md` § Setup step 2 |
 | AI News silent | `journalctl --user -u pfc-ai-news -n 50`; a `SOURCE ERROR` line names the blog whose page or feed changed (fix its entry in `config/ai_news.yaml`). Wrong skips: tighten `criteria` in the same file |

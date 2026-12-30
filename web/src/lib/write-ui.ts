@@ -8,7 +8,7 @@
  */
 
 export type ButtonAction =
-  | 'complete-task' | 'drop-task' | 'log-habit' | 'park-focus' | 'skip-suggestion' | 'set-project' | 'retire-anchor'
+  | 'complete-task' | 'drop-task' | 'move-to-work' | 'log-habit' | 'park-focus' | 'choose' | 'unchoose' | 'skip-suggestion' | 'set-project' | 'retire-anchor'
 
 /** The headers the chat drawer sends too; the write routes run the same guard. */
 export const WRITE_HEADERS = { 'Content-Type': 'application/json', 'X-PFC-Chat': '1' } as const
@@ -24,7 +24,7 @@ export const RELOAD_PUSHED_MS = 2_000
 export const RELOAD_UNPUSHED_MS = 3_000
 
 const ACTIONS: readonly ButtonAction[] = [
-  'complete-task', 'drop-task', 'log-habit', 'park-focus', 'skip-suggestion', 'set-project', 'retire-anchor',
+  'complete-task', 'drop-task', 'move-to-work', 'log-habit', 'park-focus', 'choose', 'unchoose', 'skip-suggestion', 'set-project', 'retire-anchor',
 ]
 
 export const isButtonAction = (value: unknown): value is ButtonAction =>
@@ -32,14 +32,15 @@ export const isButtonAction = (value: unknown): value is ButtonAction =>
 
 /**
  * The route and JSON body for one click. Park takes `on` or `off` as its extra. A
- * habit log takes the day it is for, YYYY-MM-DD, and none means today. A skipped
- * suggestion takes the day it is skipped for. A project takes `active` or `parked`.
+ * habit log takes the day it is for, YYYY-MM-DD, and none means today. Choosing,
+ * un-choosing and skipping a menu task take the day the menu is for. A project takes `active` or `parked`.
  */
 export function requestFor(action: ButtonAction, id: string, extra?: string | null): { url: string; body: string } {
   const payload = action === 'park-focus' ? { id, parked: extra === 'on' }
     : action === 'log-habit' && extra ? { id, date: extra }
-    : action === 'skip-suggestion' ? { date: extra, id }
+    : action === 'choose' || action === 'unchoose' || action === 'skip-suggestion' ? { date: extra, id }
     : action === 'set-project' ? { id, active: extra === 'active' }
+    : action === 'move-to-work' ? { ids: [id] }
     : { id }
   return { url: `/api/write/${action}`, body: JSON.stringify(payload) }
 }
@@ -65,7 +66,7 @@ export function outcome(status: number | null, body: unknown, action?: ButtonAct
     const note = b.email_linked === true ? ` ${EMAIL_NOTE}` : ''
     if (b.pushed === true) {
       const commit = str(b.commit)
-      const word = action === 'drop-task' ? 'Dropped.' : 'Done.'
+      const word = action === 'drop-task' ? 'Dropped.' : action === 'move-to-work' ? 'Moved.' : 'Done.'
       const text = commit ? `${word} Committed as ${commit}.` : word
       return { text: `${text}${note}`, tone: 'ok', reloadAfterMs: RELOAD_PUSHED_MS }
     }
@@ -81,27 +82,4 @@ export function outcome(status: number | null, body: unknown, action?: ButtonAct
  */
 export function lightRequest(kind: 'area' | 'room', key: string, light: string, note: string): { url: string; body: string } {
   return { url: `/api/write/${kind === 'area' ? 'set-area' : 'set-room'}`, body: JSON.stringify({ key, light, note: note.trim() }) }
-}
-
-export const PICKS_FULL = 'Today already has two open picks. Finish one before pulling in another.'
-export const ALREADY_PICKED = 'That task is already one of today\'s picks.'
-
-/**
- * The set-picks body that pulls one task into today: today's critical picks as they
- * stand (done ones included, so they stay done), then this one, and the bonus kept.
- * Refused, with words, when two picks are still open or the task is already a pick;
- * the writer checks the same cap against the stored record. `today` is the stored
- * daily-focus record for today, or null when there is none.
- */
-export function pullIntoToday(
-  date: string, today: { critical: string[]; completed?: string[]; bonus?: string | null } | null, id: string,
-): { ok: true; body: string } | { ok: false; message: string } {
-  const critical = today?.critical ?? []
-  const done = new Set(today?.completed ?? [])
-  if (critical.includes(id)) return { ok: false, message: ALREADY_PICKED }
-  if (critical.filter((t) => !done.has(t)).length >= 2) return { ok: false, message: PICKS_FULL }
-  // Pulling today's bonus in makes it a critical pick, so it stops being the bonus.
-  const bonus = today?.bonus && today.bonus !== id ? today.bonus : null
-  const next = [...critical, id]
-  return { ok: true, body: JSON.stringify(bonus ? { date, critical: next, bonus } : { date, critical: next }) }
 }

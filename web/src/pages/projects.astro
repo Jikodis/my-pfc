@@ -1,0 +1,71 @@
+---
+/**
+ * Projects: each open project with its open tasks, active ones first and parked ones
+ * folded. The home page's project card links here by id. Which project a task belongs to
+ * is Python's call (`project_of`, from `home_data.project_home`).
+ */
+import ActionButton from '../components/ActionButton.astro'
+import Base from '../layouts/Base.astro'
+import TaskRow from '../components/TaskRow.astro'
+import { getHome, type HomeProject } from '../lib/computed'
+import { todayLocal } from '../lib/dates'
+import { byPriority } from '../lib/priority'
+import { getTasks } from '../lib/repo'
+import { safe } from '../lib/safe'
+import { projectTasks } from '../lib/sort'
+
+/** Rows shown before a long list, such as a course, folds. */
+const SHOWN = 8
+const today = todayLocal()
+const home = safe(getHome)
+const open = byPriority(getTasks().filter((t) => t.status === 'open'))
+const h = home.ok ? home.value : null
+const withTasks = (list: HomeProject[]) => list.map((p) => ({
+  p, tasks: projectTasks(open.filter((t) => h?.project_of[t.id] === p.id), p.next_task?.id),
+}))
+const active = withTasks(h?.projects.active ?? [])
+const parked = withTasks(h?.projects.other ?? [])
+const groups = [{ label: 'Active', rows: active }, { label: 'Parked', rows: parked }].filter((g) => g.rows.length > 0)
+---
+<Base title="Projects" lede={h ? `${active.length} active, ${parked.length} parked, each with its open tasks.` : 'Could not load the projects. The server log has the details.'}>
+  {active.length > 1 && (
+    <nav class="project-jump" aria-label="Jump to a project">{active.map(({ p }) => <a href={`#${p.id}`}>{p.name}</a>)}</nav>
+  )}
+  {h && groups.length === 0 && <p class="muted">No open projects.</p>}
+  {groups.map(({ label, rows }) => (
+    <details class="project-group" open={label === 'Active'}>
+      <summary><h2>{label} ({rows.length})</h2></summary>
+      {rows.map(({ p, tasks }) => (
+        <section class="panel project-panel" id={p.id}>
+          <div class="project-head">
+            <h3>{p.critical && <span class="tag">Critical</span>} {p.name}</h3>
+            <span class="sub">{p.pct}% done, {tasks.length} open{p.stalled && <span class="overdue">, idle {p.days_idle} days</span>}</span>
+            <ActionButton action="set-project" id={p.id} name={p.name} label={p.status === 'active' ? 'Park' : 'Activate'} extra={p.status === 'active' ? 'parked' : 'active'} />
+          </div>
+          <progress max="100" value={p.pct} aria-label={`${p.name}: ${p.pct}% done`}></progress>
+          {tasks.length === 0 && <p class="muted">No open tasks.</p>}
+          {tasks.length > 0 && <ul class="task-list">{tasks.slice(0, SHOWN).map((t, i) => <TaskRow t={t} i={i} today={today} next={t.id === p.next_task?.id} />)}</ul>}
+          {tasks.length > SHOWN && (
+            <details class="more-tasks">
+              <summary>{tasks.length - SHOWN} more</summary>
+              <ul class="task-list">{tasks.slice(SHOWN).map((t, i) => <TaskRow t={t} i={i + SHOWN} today={today} />)}</ul>
+            </details>
+          )}
+        </section>
+      ))}
+    </details>
+  ))}
+</Base>
+
+<style>
+  .project-jump { display:flex; flex-wrap:wrap; gap:6px 16px; margin:0 0 18px; }
+  .project-group { margin:0 0 22px; }
+  .project-group > summary, .more-tasks > summary { cursor:pointer; }
+  .project-group > summary h2 { display:inline; margin:0; }
+  .project-panel { margin:12px 0; scroll-margin-top:12px; }
+  .project-head { display:flex; flex-wrap:wrap; align-items:baseline; gap:6px 14px; margin:0 0 8px; }
+  .project-head h3 { margin:0; font-size:17px; }
+  .project-head :global(.write) { margin-left:auto; }
+  .project-panel progress { width:100%; margin:0 0 10px; }
+  .more-tasks > summary { margin:10px 0 8px; font-weight:600; }
+</style>

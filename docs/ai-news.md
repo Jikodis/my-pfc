@@ -11,10 +11,10 @@ The `pfc-ai-news` timer runs `automations/scripts/ai_news.py` daily at 5:30 AM l
 | Step | Module | Notes |
 |---|---|---|
 | List posts | `ai_news_sources.py` | `rss` sources read the feed; `index` sources collect links on the index page matching `link` |
-| Fetch the article | `ai_news_extract.py` | trafilatura, as written; a blocked page falls back to the feed's content, else its summary (`partial`, no audio) |
+| Fetch the article | `ai_news_extract.py` | trafilatura, as written; a blocked page falls back to the feed's content, else its summary (`partial`). Code blocks and tables are left out of the audio without a word; inline code is read |
 | Keep or skip | `ai_news_filter.py` | one `claude -p` call per run, criteria in `config/ai_news.yaml`; posts older than `first_run_days` (14) are skipped without asking |
 | EPUB | `ai_news_epub.py` | uploaded with `rmapi put` into `AI News`, or the source's `folder` |
-| Audio | `ai_news_tts.py` | Google Cloud Text-to-Speech (`voice` in the config); none for partial posts, `kind: changelog` sources or a source with `audio: false`; stops at `monthly_char_cap` characters a month (`data/.ai-news/tts-usage.json`). Posts that missed their audio that way are read aloud, newest first, once the next month starts |
+| Audio | `ai_news_tts.py` | Google Cloud Text-to-Speech (`voice` in the config); a partial post gets a short summary episode that says so; none for `kind: changelog` sources or a source with `audio: false`; stops at `monthly_char_cap` characters a month (`data/.ai-news/tts-usage.json`). Posts that missed their audio that way are read aloud, newest first, once the next month starts |
 | Feed | `ai_news_feed.py` | `data/.ai-news/feed/feed.xml`, MP3s older than `audio_keep_days` deleted |
 
 Every finished post is one line in `data/ai-news.ndjson` (schema in [`data-model.md`](data-model.md)), written the moment it finishes, so a run cut short never redoes a post and reuses the MP3s it already made; the run commits it as `ai-news: log YYYY-MM-DD` and pushes. A post that fails is retried on the next two runs, then logged `failed`. Deleting an EPUB on the tablet never brings it back: a run skips any web address already in the log.

@@ -1,13 +1,13 @@
 # Tasks
 
-The "do" layer of VAVFPTH. Concrete next steps — tasks, daily focus picks, and an event log of what actually happened.
+The "do" layer of VAVFPTH. Concrete next steps — tasks, the daily task menu, and an event log of what actually happened.
 
 ## What lives here
 
 - **Tasks** (`_data/tasks.ndjson`) — every open and recently-completed task. New tasks are appended; the `pfc-add-task` skill walks you through capture. The `pfc-pick-tasks` skill surfaces what to work on next, prioritized by impact, urgency, and size.
 - **Archive** (`_data/tasks-archive.ndjson`) — completed tasks rolled out of the working set during the stale-task-triage review, so the live file stays readable.
 - **Event log** (`_data/task_events.ndjson`) — append-only history: every task creation, completion, deferral. Lets the weekly review answer "what actually moved this week?"
-- **Daily focus** (`_data/daily-focus.ndjson`) — the 2+1 picks for each day (2 critical + 1 bonus, optionally + 1 project task). Picked the night before by `pfc-evening-checkin` (plan-tomorrow step).
+- **Daily task menu** (`_data/daily-focus.ndjson`) — what was offered each day (up to 5 ranked tasks and 3 from the back burner), what you chose, and what you hid for the day.
 
 ## Key skills
 
@@ -17,8 +17,8 @@ The "do" layer of VAVFPTH. Concrete next steps — tasks, daily focus picks, and
 | `/pfc-complete-task` | Mark a task done |
 | `/pfc-pick-tasks` | Suggest what to work on next |
 | `/pfc-list-tasks` | Show all open tasks |
-| `/pfc-evening-checkin` | Pick tomorrow's 2+1 (plan-tomorrow step) |
-| `/pfc-schedule-focus` | Drop today's focus picks onto your calendar |
+| `/pfc-evening-checkin` | See tomorrow's menu and choose from it if you want to |
+| `/pfc-schedule-focus` | Put the tasks you chose today on your calendar |
 
 ## Why an event log
 

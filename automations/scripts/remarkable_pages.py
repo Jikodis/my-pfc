@@ -14,8 +14,8 @@ Each page returns a `marks` list: the things a pen can change, in drawing order,
 with the record they write to and the box Claude is told to look in. Inbox: the
 whole ruled area, each note sent to Trello's 📥 Inbox list, which the
 `pfc-trello-inbox` timer processes when PFC_TRELLO_INBOX is on (else `/pfc-trello-inbox`).
-Today: the rating rows (only while the day is unrated), the 2+1 done and swap
-boxes, a pick box per suggestion, the habit checkboxes, a note box. This quarter:
+Today: the rating rows (only while the day is unrated), a done box per
+task-menu row, the habit checkboxes, a note box. This quarter:
 park a focus, a note box (project updates go there). Always: an area's G/Y/R
 letters, a note box. Review: the one due review's form. Tasks: done, drop, and
 writing beside a task.
@@ -23,6 +23,7 @@ writing beside a task.
 
 import argparse
 import json
+import re
 import sys
 from datetime import datetime
 from pathlib import Path
@@ -38,6 +39,7 @@ GAP = 36
 REPLY_LINES = 4
 REPLY_X = 700  # the agent's replies sit in the header's top-right corner, right of the title
 PAGE_NAMES = ["0 - Inbox", "1 - Today", "2 - This quarter", "3 - Always", "4 - Review", "5 - Tasks"]
+WORK_NAME = "5 - Work"  # only while there are work tasks
 
 _FONT_DIRS = ["/usr/share/fonts/truetype/dejavu", "/Library/Fonts", str(Path.home() / "Library/Fonts")]
 
@@ -59,6 +61,7 @@ F_SB, F_XS = _font(25, True), _font(23)
 INK, SUB, MUTED, BORDER, CARD = "#073642", "#4f656c", "#657b83", "#c9c0a4", "#fffdf5"
 LIGHT = {"red": "#dc322f", "yellow": "#b58900", "green": "#859900"}
 GREY = "#93a1a1"
+HABIT_STATE_WORD = {"done": "Done", "not_yet": "Not yet", "not_done": "Not done", "no_data": "No data"}
 WORST_FIRST = {"red": 0, "yellow": 1, "green": 2}
 
 
@@ -265,7 +268,7 @@ def _inbox(h, replies, unattended=None):
 
 # ---------------------------------------------------------------- 1 Today
 def _today(h, replies, review=None):
-    p = Page(PAGE_NAMES[1], "Today", "Body first, then the picks.", h["date"])
+    p = Page(PAGE_NAMES[1], "Today", "Body first, then pick from these.", h["date"])
 
     def body(p, x, y, w):
         b, pu = h.get("body") or {}, h.get("pulse") or {}
@@ -326,55 +329,46 @@ def _today(h, replies, review=None):
         y = p.title(x, y, f"{_date(rt['date']).strftime('%A')} is rated")
         return p.text(x, y, "Nothing to rate until the next day.", F_S, SUB, width=w)
 
-    def picks(p, x, y, w):
-        pk = h.get("picks") or {}
-        y = p.title(x, y, "The 2+1", "Tick when done, or swap.")
+    def menu(p, x, y, w):
+        """The web band's menu in its order: on it, ranked, back burner. Paper has no
+        step for choosing, so a tick on any row means the task is done."""
+        mn = h["menu"]
+        y = p.title(x, y, "Pick from these", "Tick when done.")
         fd = h.get("focus_of_day")
         if fd:  # the web band's Why line: one focus a day, with its vision and value
             why = " → ".join(t for t in (fd.get("title"), fd.get("vision"), fd.get("value")) if t)
             y = p.text(x, y - 6, "Why: " + why, F_S, SUB, width=w) + 8
-        rows = [(t, "") for t in pk.get("critical") or []]
-        if pk.get("bonus"):
-            rows.append((pk["bonus"], "Bonus: "))
-        if not rows:
-            y = p.text(x, y, "No picks set yet: tick one below.", F_S, SUB, width=w) + 8
-        for t, tag in rows:
-            if t.get("done"):
-                p.d.text((x, y), "✓", font=F_BB, fill=LIGHT["green"])
-                y = p.text(x + 56, y, tag + t["title"], F_B, MUTED, width=w - 56) + 14
-                continue
-            p.box(x, y + 2)
-            p.mark(kind="task", id=t["id"], label=f"done checkbox: {tag}{t['title']}",
-                   box=[x - 10, y - 6, x + 50, y + 46])
-            sx = x + w - 34
-            p.d.text((sx - F_S.getlength("swap") - 10, y + 6), "swap", font=F_S, fill=MUTED)
-            p.box(sx, y + 2)
-            p.mark(kind="swap", id=t["id"], date=h["date"], label=f"swap checkbox (right edge): {tag}{t['title']}",
-                   box=[sx - 90, y - 6, sx + 44, y + 46])
-            y = p.text(x + 56, y, tag + t["title"], F_B, width=w - 56 - 130) + 14
-        # The web page's suggestions, for the day it is picking (tomorrow from about 6 PM).
-        sugg = h.get("suggested") or []
-        if sugg:
-            day = h.get("pick_date") or h["date"]
-            snap = h.get("tomorrow_picks") if day != h["date"] else pk
-            snap = snap or {}
-            label = "Pick for tomorrow" if day != h["date"] else "Swap in"
-            y = p.text(x, y + 6, label, F_BB) + 4
-            for t in sugg[:3]:
-                p.box(x, y + 2, 30)
-                p.mark(kind="pick", id=t["id"], date=day, critical=list(snap.get("critical_ids") or []),
-                       bonus=snap.get("bonus_id"), label=f"pick checkbox: {t['title']}",
-                       box=[x - 10, y - 6, x + 46, y + 42])
-                y = p.text(x + 48, y, t["title"], F_S, SUB, width=w - 48) + 10
-        tp = h.get("tomorrow_picks")
-        if h.get("evening") and tp:
-            y = p.text(x, y + 6, "Tomorrow", F_BB) + 2
-            for t in (tp.get("critical") or []) + ([tp["bonus"]] if tp.get("bonus") else []):
-                y = p.text(x, y, "· " + t["title"], F_S, SUB, width=w) + 4
-        # What needs you, as on the web: overdue items that are not picks, the one due
+
+        def row(t, y, font, prefix="", notes=()):
+            """A done box, the whole title, then one small line on why it is here."""
+            size = 34 if font is F_B else 30
+            tx = x + size + 18
+            p.box(x, y + 2, size)
+            p.mark(kind="task", id=t["id"], label=f"done checkbox: {t['title']}",
+                   box=[x - 10, y - 6, x + size + 12, y + size + 12])
+            y = p.text(tx, y, prefix + t["title"], font, INK, width=x + w - tx)
+            small = [*notes, " → ".join(t.get("why") or [])]
+            if t.get("flag"):
+                due = _date(t["flag"]["date"])
+                small.append(f"{t['flag']['why']} {due.strftime('%b')} {due.day}")
+            small = " · ".join(s for s in small if s)
+            if small:
+                y = p.text(tx, y, small, F_XS, SUB, width=x + w - tx)
+            return y + 12
+
+        if not (mn["on_it"] or mn["ranked"] or mn["back"]):
+            y = p.text(x, y, "Nothing to pick from today.", F_S, SUB, width=w) + 8
+        for t in mn["on_it"]:
+            y = row(t, y, F_B, "On it: ", ["from yesterday"] if t["from_yesterday"] else [])
+        for t in mn["ranked"]:
+            y = row(t, y, F_S)
+        if mn["back"]:
+            y = p.text(x, y + 4, "From the back burner", F_BB) + 6
+            for t in mn["back"]:
+                y = row(t, y, F_S, notes=[t["label"]])
+        # What needs you, as on the web: dated items that are not menu rows, the one due
         # review (it is on page 4), the hand-off count.
-        ids = {t["id"] for t in (pk.get("critical") or [])} | ({pk["bonus"]["id"]} if pk.get("bonus") else set())
-        needs = [n for n in h.get("needs_you") or [] if n.get("id") not in ids]
+        needs = [n for n in h.get("needs_you") or [] if not n.get("on_menu")]
         lines = [n["title"] + (f" ({n['why']} {_date(n['date']).strftime('%b')} {_date(n['date']).day})"
                                if n.get("date") else "") for n in needs[:2]]
         if review:
@@ -404,6 +398,11 @@ def _today(h, replies, review=None):
                        box=[hx - 10, hy - 8, hx + 46, hy + 40])
                 p.text(hx + 40, hy, name, F_S, INK, width=cw - 48)
         y += ((len(daily) + 1) // 2) * 46
+        # A habit a feed logs has no box: a tick could not change it. Its state is one line.
+        auto = [f"{r['title']}: {HABIT_STATE_WORD[r['state_today']]}" for r in h.get("habits") or []
+                if r.get("cadence") == "daily" and r.get("auto_derived")]
+        if auto:
+            y = p.text(x, y, " · ".join(auto), F_S, SUB, width=w) + 4
         monthly = [r for r in h.get("habits") or [] if r.get("cadence") == "monthly" and not r.get("auto_derived")]
         if monthly:
             y = p.text(x, y, "This month", F_BB, SUB) + 4
@@ -416,6 +415,11 @@ def _today(h, replies, review=None):
             y += ((len(monthly) + 1) // 2) * 46
         if any(r["id"] in watch for r in daily):
             y = p.text(x, y, "* also logged from the watch", F_S, MUTED) + 2
+        hh = h.get("hand_habit")
+        if hh:
+            how = f"{hh['light']}, {hh['age']}" if hh.get("light") else "not rated yet"
+            y = p.text(x, y + 4, f"How it's going: {hh['title']} ({how})", F_S,
+                       _light(hh["light"]) if hh.get("light") else SUB, width=w) + 2
         return y
 
     def week(p, x, y, w):
@@ -436,10 +440,10 @@ def _today(h, replies, review=None):
     p.band(body)
     first = rate if h["rate_target"].get("unrated") else rated
     note = lambda p, x, y, w: p.note_box(x, y, w, "Today", "habits, tasks")  # noqa: E731
-    if first is rate:  # the tall rating card: Week goes under the 2+1 instead
-        p.columns([first, habits, note], [picks, week])
+    if first is rate:  # the tall rating card: Week goes under the menu instead
+        p.columns([first, habits, note], [menu, week])
     else:
-        p.columns([first, habits, week], [picks, note])
+        p.columns([first, habits, week], [menu, note])
     p.agent_strip(replies.get(p.name))
     return p
 
@@ -457,11 +461,11 @@ def _quarter(h):
             y = p.text(x, y + 4, names.get(tier, tier), F_BB, SUB) + 6
             for r in rows:
                 p.dot(x, y + 6, r.get("light"))
-                p.d.text((x + 52, y), str(r["title"])[:52], font=F_B, fill=MUTED if r.get("parked") else INK)
+                p.d.text((x + 52, y), str(r["title"])[:52], font=F_B, fill=INK)
                 pr = r.get("primary")
-                right = "parked" if r.get("parked") else (f"{pr['completed']} of {pr['target']}" if pr else "")
+                right = f"{pr['completed']} of {pr['target']}" if pr else ""
                 p.d.text((x + w - 300, y + 4), right, font=F_S, fill=SUB)
-                if not r.get("parked") and r.get("focus_id"):
+                if r.get("focus_id"):
                     bx = x + w - 34
                     p.d.text((bx - F_S.getlength("park") - 10, y + 4), "park", font=F_S, fill=MUTED)
                     p.box(bx, y, 30)
@@ -471,9 +475,9 @@ def _quarter(h):
         return y
 
     def projects(p, x, y, w):
-        y = p.title(x, y, "Projects", "updates go in the note box")
+        y = p.title(x, y, "Projects", "critical first; updates go in the note box")
         for r in (h.get("projects") or {}).get("active") or []:
-            p.d.text((x, y), r["name"], font=F_BB, fill=INK)
+            p.d.text((x, y), ("Critical: " if r.get("critical") else "") + r["name"], font=F_BB, fill=INK)
             bx = x + w - 260
             p.d.rounded_rectangle((bx, y + 8, bx + 200, y + 28), radius=10, outline=SUB, width=2)
             pct = max(0, min(100, r.get("pct") or 0))
@@ -597,19 +601,16 @@ def _review(h, review):
         return p
 
     def head(p, x, y, w):
+        top = y
         y = p.text(x, y, review["label"], F_T, INK, width=w - 260) + 4
-        over = review.get("overdue_days")
-        why = "never done yet" if over is None else (f"{over} days overdue" if over else "due today")
-        n = review.get("due_count") or 1
-        y = p.text(x, y, f"{why}  ·  {n} due, one at a time", F_S, SUB) + 4
         if review.get("intro"):
-            y = p.text(x, y, review["intro"], F_S, SUB, width=w) + 4
+            y = p.text(x, y, review["intro"], F_S, SUB, width=w - 260) + 4
         bx = x + w - 34
-        p.d.text((bx - F_S.getlength("skip this review") - 10, y - 74), "skip this review", font=F_S, fill=MUTED)
-        p.box(bx, y - 80, 30)
+        p.d.text((bx - F_S.getlength("skip this review") - 10, top + 6), "skip this review", font=F_S, fill=MUTED)
+        p.box(bx, top, 30)
         p.mark(kind="review-skip", id=review["id"], label="'skip this review' checkbox (top right)",
-               box=[bx - 230, y - 90, bx + 40, y - 40])
-        return y
+               box=[bx - 230, top - 10, bx + 40, top + 40])
+        return max(y, top + 44)
 
     p.band(head)
 
@@ -639,15 +640,12 @@ def _review(h, review):
                 hgt = len(p.wrap(row["title"], F_BB, title_w)) * int(F_BB.size * 1.35) + 2
                 if row.get("detail"):
                     hgt += len(p.wrap(row["detail"], F_S, title_w)) * int(F_S.size * 1.35) + 2
-                return hgt + (60 if sec.get("note") else 0) + 14
+                return hgt + (60 * (1 + row.get("lines", 0)) if sec.get("note") else 0) + 14
 
             for ri, row in enumerate(sec["rows"]):
-                # A long row that would run off the page waits for the next form whole.
+                # A long row that would run off the page waits for the next form whole: it
+                # is not marked shown, so the next form starts with it.
                 if y > H - 260 or (ri and y + row_h(row) > H - 200):
-                    # Rows past the page aren't marked shown, so the next form starts with them.
-                    left = len(sec["rows"]) - ri
-                    y = p.text(x, y, f"{left} more rows did not fit this page; they come on the next form.",
-                               F_S, SUB, width=w) + 4
                     break
                 top = y
                 y = p.text(x, y, row["title"], F_BB, INK, width=title_w) + 2
@@ -658,6 +656,9 @@ def _review(h, review):
                     y = p.text(x, y, row["detail"], F_S, SUB, width=title_w) + 2
                 if sec.get("note"):
                     y = p.write_line(x, y, w, "note:") - 6
+                    for _ in range(row.get("lines", 0)):  # room for a longer answer
+                        y += 60
+                        p.d.line((x, y - 6, x + w, y - 6), fill=BORDER, width=2)
                 p.mark(kind="review-row", id=row["id"], review=review["id"], options=opts, note=bool(sec.get("note")),
                        label=f"row '{row['title'][:70]}': " + (f"circle one of {', '.join(opts)}" if opts else
                                                                  "the note line is the answer")
@@ -677,39 +678,70 @@ class Doc:
 
 
 # ---------------------------------------------------------------- 5 Tasks
-def open_tasks():
-    """Every open task in the web Tasks page's order (web/src/lib/priority.ts): the
-    impact/urgency code (AA first, no code last), then file order."""
-    import json as _json
-    repo = SCRIPT_DIR.parents[1]
+def _rows(rel):
+    path = SCRIPT_DIR.parents[1] / rel
+    return [json.loads(line) for line in path.read_text().splitlines() if line.strip()] if path.exists() else []
 
-    def rows(rel):
-        p = repo / rel
-        return [_json.loads(l) for l in p.read_text().splitlines() if l.strip()] if p.exists() else []
+
+def project_page_name(project):
+    """`6 - Critical - <name>` for a critical project, so it sorts first, else `7 - <name>`.
+    Characters the cloud path, the saved files or an agent reply would trip on become spaces."""
+    clean = " ".join(re.sub(r"[/,*?\[\]]", " ", project.get("name") or project["id"]).split())
+    return ("6 - Critical - " if project.get("critical") is True else "7 - ") + clean
+
+
+def task_lists():
+    """The open tasks split over the pages that hold them: {"list": tasks in no open
+    project, "work": work tasks, "projects": [(active project, its tasks)]}. Each is in
+    the web pages' order: priority code (AA first, no code last), then file order; a
+    project's tasks go by `sequence` first. The rules are home_data's."""
+    import home_data
     letter = {"high": "A", "medium": "B", "low": "C"}
-    projects = {p["id"]: p.get("name") for p in rows("5-projects/_data/projects.ndjson")}
-    out = []
-    for i, t in enumerate(rows("6-tasks/_data/tasks.ndjson")):
+    projects = {p["id"]: p for p in _rows("5-projects/_data/projects.ndjson")}
+    out = {"list": [], "work": []}
+    by_project = {p["id"]: [] for p in home_data._critical_first(home_data._active_projects(projects.values()))}
+    for t in _rows("6-tasks/_data/tasks.ndjson"):
         if t.get("status") != "open":
             continue
         code = (letter.get(t.get("impact")) or "") + (letter.get(t.get("urgency")) or "")
-        code = code if len(code) == 2 else ""
-        out.append({**t, "code": code, "project_name": projects.get(t.get("project")), "_i": i})
-    out.sort(key=lambda t: (t["code"] == "", t["code"], t["_i"]))
+        home = home_data.project_home(t, projects)
+        row = {**t, "code": code if len(code) == 2 else ""}
+        if home:
+            by_project.get(home["id"], []).append(row)  # a parked project has no page
+        else:
+            out["work" if home_data.is_work_task(t, projects) else "list"].append(row)
+    for rows in (*out.values(), *by_project.values()):
+        rows.sort(key=lambda t: (t["code"] == "", t["code"]))
+    for rows in by_project.values():
+        rows.sort(key=lambda t: t.get("sequence") or 10 ** 6)
+    out["projects"] = [(projects[pid], rows) for pid, rows in by_project.items()]
     return out
 
 
-def _tasks(h, tasks=None):
-    tasks = open_tasks() if tasks is None else tasks
+def page_names(lists=None):
+    """Every page the tablet should hold now. The sync reads a page whose name leaves this
+    list (a parked project, no work tasks left) one last time, then deletes it."""
+    lists = lists or task_lists()
+    return (PAGE_NAMES + ([WORK_NAME] if lists["work"] else [])
+            + [project_page_name(p) for p, _ in lists["projects"]])
+
+
+def _tasks(h, tasks, name=PAGE_NAMES[5], title="Tasks", sub=None, work=False, label=None):
+    """A task list over as many pages as it takes, at most 20: tick done, tick drop at the
+    right edge (moved, on the work page), or write beside a task."""
+    second = "moved" if work else "drop"
+    sub = sub or f"{len(tasks)} open, top priority first. Tick done, tick drop to remove one, or write beside a task."
+    edge = 34 + 20 + int(F_S.getlength(second))
     pages, i, n = [], 0, 0
     while True:
         n += 1
-        p = Page(PAGE_NAMES[5], "Tasks", f"{len(tasks)} open, top priority first. Tick done, tick drop to remove "
-                 "one, or write beside a task.", h["date"])
-        p.d.text((M + F_H1.getlength("Tasks") + 24, 128), f"page {n}", font=F_SUB, fill=SUB)
+        p = Page(name, title, sub, h["date"])
+        p.d.text((M + F_H1.getlength(title) + 24, 128), f"page {n}", font=F_SUB, fill=SUB)
 
         def rows(p, x, y, w, start=i):
             k = start
+            if not tasks:
+                y = p.text(x, y, "No open tasks.", F_B, SUB)
             while k < len(tasks) and y < H - 480:  # room for a 3-line note box below
                 t = tasks[k]
                 top = y
@@ -717,17 +749,17 @@ def _tasks(h, tasks=None):
                 p.mark(kind="task", id=t["id"], label=f"done checkbox: {t['description'][:80]}",
                        box=[x - 10, y - 6, x + 50, y + 46])
                 dx = x + w - 34
-                p.d.text((dx - F_S.getlength("drop") - 10, y + 6), "drop", font=F_S, fill=MUTED)
+                p.d.text((dx - F_S.getlength(second) - 10, y + 6), second, font=F_S, fill=MUTED)
                 p.box(dx, y + 2)
-                p.mark(kind="drop", id=t["id"], label=f"drop checkbox (right edge): {t['description'][:80]}",
+                p.mark(kind=second, id=t["id"], label=f"{second} checkbox (right edge): {t['description'][:80]}",
                        box=[dx - 80, y - 6, dx + 44, y + 46])
                 label = (t["code"] + "  " if t["code"] else "") + t["description"]
-                y = p.text(x + 56, y, label, F_B, INK, width=w - 56 - 130) + 2
-                meta = " · ".join(s for s in (t.get("project_name"), t.get("area"),
+                y = p.text(x + 56, y, label, F_B, INK, width=w - 96 - edge) + 2
+                meta = " · ".join(s for s in (t.get("area"),
                                               f"due {_date(t['deadline']).strftime('%b')} {_date(t['deadline']).day}" if t.get("deadline") else None,
                                               "deferred" if t.get("deferred") else None) if s)
                 if meta:
-                    y = p.text(x + 56, y, meta, F_S, SUB, width=w - 56 - 130)
+                    y = p.text(x + 56, y, meta, F_S, SUB, width=w - 96 - edge)
                 p.mark(kind="task-note", id=t["id"], title=t["description"][:80],
                        label=f"the row of task '{t['description'][:60]}' (writing on or beside it)",
                        box=[x, top - 8, x + w, y + 8])
@@ -738,11 +770,27 @@ def _tasks(h, tasks=None):
 
         p.band(rows)
         i = getattr(p, "_rows_end", i)
-        p.band(lambda p, x, y, w: p.note_box(x, y, w, "Tasks", "a new task, anything"))
+        p.band(lambda p, x, y, w: p.note_box(x, y, w, label or title, "a new task, anything"))
         pages.append(p)
         if i >= len(tasks) or n >= 20:
             break
-    return Doc(PAGE_NAMES[5], pages)
+    return Doc(name, pages)
+
+
+def _task_docs(h, lists):
+    """The task list, the work tasks when there are any, then one document per active project."""
+    docs = [_tasks(h, lists["list"])]
+    if lists["work"]:
+        docs.append(_tasks(h, lists["work"], WORK_NAME, "Work", "Copy these into the system your job uses, then tick moved.", work=True))
+    for project, tasks in lists["projects"]:
+        total = project.get("total_parts") or 0
+        pct = round(100 * (project.get("completed_parts") or 0) / total) if total else 0
+        name = project.get("name") or project["id"]
+        title = name if F_H1.getlength(name) < 560 else "Project"  # the agent's replies start at REPLY_X
+        docs.append(_tasks(h, tasks, project_page_name(project), title,
+                           f"{'' if title == name else name[:50] + ': '}{pct}% done, {len(tasks)} open.",
+                           label=project_page_name(project).split(" - ", 1)[1]))
+    return docs
 
 
 def load_home(today=None):
@@ -751,19 +799,19 @@ def load_home(today=None):
     return review_forms.load_home(today)
 
 
-def build_pages(h, replies=None, review="current", tasks=None):
-    """The inbox, the three web groups, the one due review and the task list, for one
+def build_pages(h, replies=None, review="current", lists=None):
+    """The inbox, the three web groups, the one review up now and the task pages, for one
     `build_home` dict. `review` is a `review_forms.current_review` result; "current"
-    computes it. `replies` maps a page name to its agent replies (newest first); None
+    takes the one on `h`. `lists` is a `task_lists()` result, read when None. `replies` maps a page name to its agent replies (newest first); None
     reads them from remarkable_replies.py's store."""
     if review == "current":
-        import review_forms
-        review = review_forms.current_review(h, h["date"])
+        review = h.get("review")
+    lists = lists or task_lists()
     if replies is None:
         import remarkable_replies
-        replies = {name: remarkable_replies.recent(name) for name in PAGE_NAMES}
+        replies = {name: remarkable_replies.recent(name) for name in page_names(lists)}
     docs = [_inbox(h, replies), _today(h, replies, review), _quarter(h), _always(h), _review(h, review),
-            _tasks(h, tasks)]
+            *_task_docs(h, lists)]
     for doc in docs[2:]:
         for p in doc.pages:
             p.agent_strip(replies.get(doc.name))

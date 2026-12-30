@@ -24,18 +24,30 @@ variables:
     "date": "Sun Jan 5",
     "logged": 2,
     "count": 4,
-    "todo": [
+    "rows": [
       {
         "title": "Morning walk",
-        "yesterday": true
+        "state": "Done"
       },
       {
-        "title": "Read 20 minutes",
-        "yesterday": false
+        "title": "Read 15 min",
+        "state": "Not yet"
+      },
+      {
+        "title": "Hydration 2L",
+        "state": "Done"
+      },
+      {
+        "title": "Sleep on time",
+        "state": "No data"
       }
     ],
-    "automatic": 0,
     "monthly_logged": 0,
     "monthly_count": 1,
-    "monthly_todo": "Call a friend"
+    "hand": {
+      "title": "Family dinner",
+      "has_light": true,
+      "status": "YELLOW",
+      "age": "set 5 days ago"
+    }
   }

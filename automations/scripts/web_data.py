@@ -18,6 +18,7 @@ from zoneinfo import ZoneInfo
 SCRIPT_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPT_DIR))
 
+import habit_kinds  # noqa: E402
 from focus_status import WINDOW_DAYS, habit_rate, light  # noqa: E402
 from trmnl_push import load_env  # noqa: E402
 
@@ -144,16 +145,6 @@ def run_label(run, cadence):
     return f"{run} {unit}" if run == 1 else f"{run} {unit}s"
 
 
-def _started(habit):
-    """The habit's `started` date as YYYY-MM-DD, or None when unset or still the
-    schema's `YYYY-MM-DD` placeholder (a placeholder would compare after every date)."""
-    value = habit.get("started")
-    try:
-        return date.fromisoformat(str(value)).isoformat() if value else None
-    except ValueError:
-        return None
-
-
 def habit_rows(schema, daily_logs, monthly_logs, end_date, window_days=WINDOW_DAYS):
     start = (date.fromisoformat(end_date) - timedelta(days=window_days - 1)).isoformat()
     yesterday = (date.fromisoformat(end_date) - timedelta(days=1)).isoformat()
@@ -163,10 +154,12 @@ def habit_rows(schema, daily_logs, monthly_logs, end_date, window_days=WINDOW_DA
         ("monthly_habits", "monthly", monthly_logs),
     ):
         for h in schema.get(block) or []:
-            if not h.get("active", True):
+            # A hand-rated habit (`scored: false`) has no rate, so it gets no row: its
+            # light is the answer you set (home_data.hand_habit_of_day).
+            if not h.get("active", True) or habit_kinds.kind(h) != "measured":
                 continue
             r = habit_rate(logs, h["id"], start, end_date, h["frequency"], cadence)
-            started = _started(h)
+            started = habit_kinds.started(h)
             run = current_run(logs, h["id"], started, end_date, cadence, h["frequency"])
             by_date = _last_log_per_date(logs, h["id"])
             rows.append({
@@ -186,6 +179,8 @@ def habit_rows(schema, daily_logs, monthly_logs, end_date, window_days=WINDOW_DA
                 "run_label": run_label(run, cadence),
                 # A habit a script logs is never logged by hand, so no page offers to.
                 "auto_derived": bool(h.get("auto_derived", False)),
+                # done / not_yet / not_done / no_data, from today's latest row.
+                "state_today": habit_kinds.state(by_date.get(end_date)),
                 # True when today's latest row says done, so a page hides Log today.
                 "logged_today": by_date.get(end_date, {}).get("completed") is True,
                 # The same for yesterday, so a page hides Log yesterday. A habit that

@@ -187,10 +187,19 @@ class TestListReconciliation(unittest.TestCase):
         self.assertEqual(sorted(c.args[2:] + (c.kwargs["pos"],) for c in ul.call_args_list),
                          [("L1", 100 + 2 * LIST_POS_STEP), ("L2", 100 + LIST_POS_STEP)])
 
+    def test_a_renamed_list_keeps_its_cards(self):
+        from trello_render import MENU_LIST, ensure_lists
+        with mpatch("trello_render.list_lists", return_value=[{"id": "L1", "name": "✅ The 2+1", "pos": 1}]), \
+                mpatch("trello_render.create_list") as cl, mpatch("trello_render.update_list") as ul:
+            ids = ensure_lists("K", "T", "BOARD", [MENU_LIST])
+        cl.assert_not_called()
+        self.assertEqual(ids[MENU_LIST], "L1")
+        self.assertTrue(any(c.kwargs.get("name") == MENU_LIST for c in ul.call_args_list))
+
     def test_board_order_follows_the_web_page(self):
         from trello_render import ALL_LIST_NAMES
         self.assertEqual(ALL_LIST_NAMES, [
-            "🦸 Body first", "✅ The 2+1", "☀️ Habits", "🗓️ Week",
+            "🦸 Body first", "🍽️ Pick from these", "☀️ Habits", "🗓️ Week",
             "🎯 Focuses", "🛠️ Projects", "📈 Trends",
             "🧭 Areas", "💎 Values", "🔭 Visions", "🧠 Front of mind",
             "✅ Tasks"])
@@ -239,7 +248,7 @@ class TestRenderers(unittest.TestCase):
         self.assertEqual(cards[0].name, "1. Honesty")
         self.assertEqual(cards[0].pfc_id, "value-1")
 
-    def test_render_tasks_excludes_done_and_2plus1(self):
+    def test_render_tasks_excludes_done_and_menu_rows(self):
         from trello_render import render_tasks
         state = {"tasks": [
             {"id": "t1", "status": "open", "description": "X", "impact": "high", "urgency": "high", "size": "S", "area": "career"},
@@ -247,14 +256,14 @@ class TestRenderers(unittest.TestCase):
             {"id": "t3", "status": "open", "description": "Z", "impact": "high", "urgency": "high", "size": "S", "area": "career"},
         ]}
         # AA tier → red plain-color label.
-        cards = render_tasks(state, plain_color_labels={"red": "lab_red"}, exclude_2plus1_ids={"t3"})
+        cards = render_tasks(state, plain_color_labels={"red": "lab_red"}, exclude_ids={"t3"})
         ids = [c.pfc_id for c in cards]
         self.assertEqual(ids, ["t1"])
         self.assertEqual(cards[0].label_names, ["_plain:red"])
         # Title format: "<emoji> <TIER> (<SIZE>) - <description>"
         self.assertEqual(cards[0].name, "🔴 AA (S) - X")
 
-    def test_render_tasks_holds_every_task_in_rotation_in_one_list(self):
+    def test_render_tasks_holds_the_tasks_in_no_open_project(self):
         from trello_render import render_tasks
         state = {
             "projects": [{"id": "p1", "name": "Build course", "active": True},
@@ -265,14 +274,16 @@ class TestRenderers(unittest.TestCase):
                 {"id": "task-20250104-001", "status": "open", "description": "paused", "impact": "high", "urgency": "high", "size": "S", "area": "career", "project": "p2"},
                 {"id": "task-20250105-001", "status": "open", "description": "parked", "impact": "high", "urgency": "high", "size": "S", "area": "career", "deferred": True},
                 {"id": "task-20250106-001", "status": "done", "description": "done", "impact": "high", "urgency": "high", "size": "S", "area": "career", "project": "p1"},
+                {"id": "task-20250106-002", "status": "open", "description": "job", "impact": "high", "urgency": "high", "size": "S", "area": "career", "work": True},
+                {"id": "task-20250106-003", "status": "open", "description": "left over", "impact": "high", "urgency": "high", "size": "S", "area": "career", "project": "gone"},
                 {"id": "task-20250107-001", "status": "open", "description": "Picked", "impact": "high", "urgency": "high", "size": "S", "area": "career"},
             ],
         }
-        cards = render_tasks(state, plain_color_labels={"red": "lab_red"}, exclude_2plus1_ids={"task-20250107-001"})
-        self.assertEqual({c.pfc_id for c in cards}, {"task-20250102-001", "task-20250103-001"})
+        cards = render_tasks(state, plain_color_labels={"red": "lab_red"}, exclude_ids={"task-20250107-001"})
+        self.assertEqual({c.pfc_id for c in cards}, {"task-20250102-001", "task-20250106-003"})
         self.assertEqual({c.list_name for c in cards}, {"✅ Tasks"})
         by_id = {c.pfc_id: c for c in cards}
-        self.assertEqual(by_id["task-20250103-001"].name, "🔴 AA (S) - Day 1 · Build course")
+        self.assertEqual(by_id["task-20250106-003"].name, "🔴 AA (S) - left over")
         self.assertEqual(by_id["task-20250102-001"].name, "🟣 CC (S) - standalone")
 
     def test_render_tasks_orders_by_priority_then_age(self):
@@ -288,34 +299,20 @@ class TestRenderers(unittest.TestCase):
         self.assertEqual([c.pfc_id for c in cards],
                          ["task-20250402-001", "task-20250202-001", "task-20250202-002", "task-20250302-001"])
 
-    def test_render_2plus1_uses_today_focus(self):
-        from trello_render import render_2plus1, _today_mt
-        today = _today_mt()
-        state = {
-            "daily_focus": [{"date": today, "critical": ["t1"], "bonus": "t2"}],
-            "tasks": [
-                {"id": "t1", "status": "open", "description": "Crit", "impact": "high", "urgency": "high", "size": "S", "area": "career"},
-                {"id": "t2", "status": "open", "description": "Bonus", "impact": "low", "urgency": "low", "size": "M", "area": "career"},
-            ],
-        }
-        cards = render_2plus1(state, plain_color_labels={"red": "x", "purple": "y"})
-        ids = [c.pfc_id for c in cards]
-        self.assertEqual(set(ids), {"t1", "t2"})
-        # Title format check
-        names = {c.pfc_id: c.name for c in cards}
-        self.assertEqual(names["t1"], "🔴 AA (S) - Crit")
-        self.assertEqual(names["t2"], "🟣 CC (M) - Bonus")
+    def test_menu_cards_follow_the_web_band_and_skip_a_missing_task(self):
+        from trello_render import MENU_LIST, render_menu_cards
+        task = lambda tid: {"id": tid, "status": "open", "description": tid, "impact": "high", "urgency": "high",
+                            "size": "S", "area": "career"}
+        row = lambda tid, **kw: {"id": tid, "title": tid.upper(), **kw}
+        state = {"tasks": [task(t) for t in ("a", "b", "c", "d")], "home": {"menu": {
+            "on_it": [row("a", from_yesterday=False), row("b", from_yesterday=True)],
+            "ranked": [row("c"), row("gone")], "back": [row("d", label="last shown Jun 2")]}}}
+        cards = render_menu_cards(state)
+        self.assertEqual([c.name for c in cards], ["On it: A", "On it (from yesterday): B", "C",
+                                                   "D · back burner, last shown Jun 2"])
+        self.assertEqual({c.list_name for c in cards}, {MENU_LIST})
+        self.assertEqual({c.pfc_type for c in cards}, {"task"})
 
-    def test_render_2plus1_one_critical_with_null_bonus(self):
-        from trello_render import render_2plus1, _today_mt
-        state = {
-            "daily_focus": [{"date": _today_mt(), "critical": ["t1"], "bonus": None,
-                             "completed": [], "bonus_completed": False}],
-            "tasks": [{"id": "t1", "status": "open", "description": "Only", "impact": "high",
-                       "urgency": "high", "size": "S", "area": "career"}],
-        }
-        cards = render_2plus1(state, plain_color_labels={"red": "x", "purple": "y"})
-        self.assertEqual([c.pfc_id for c in cards], ["t1"])
 
 class TestApply(unittest.TestCase):
     def test_apply_creates_calls_create_card_then_due(self):
@@ -354,6 +351,10 @@ class TestCalendarFilters(unittest.TestCase):
     def test_filters_calendars(self):
         events = [self._evt("e1", "Holiday party", "US Holidays"), self._evt("e2", "Real meeting")]
         self.assertEqual(self._kept(events, {"exclude_calendars": ["US Holidays"]}), ["e2"])
+
+    def test_a_calendar_filter_matches_the_whole_name(self):
+        events = [self._evt("e1", "Shift", "work"), self._evt("e2", "Yoga", "Workouts")]
+        self.assertEqual(self._kept(events, {"exclude_calendars": ["Work"]}), ["e2"])
 
     def test_keeps_recurring_instances(self):
         """Recurrence alone is NOT a reason to hide an event (changed 2025-08-05): most
@@ -486,12 +487,13 @@ class TestRenderFocusTitles(unittest.TestCase):
         self.assertTrue(by_id["focus-1"].name.startswith("AA "))
         self.assertTrue(by_id["focus-2"].name.startswith("BB "))
 
-    def test_parked_focus_shows_the_parked_marker_not_a_light(self):
+    def test_a_parked_focus_has_no_card_and_a_slot_is_named(self):
         from trello_render import render_focus
-        cards = render_focus(self._state())
-        parked = next(c for c in cards if c.pfc_id == "focus-3")
-        self.assertIn("🅿️", parked.name)
-        self.assertNotIn("🟢", parked.name)
+        state = self._state()
+        state["focus"][0]["slot"] = "always_on"
+        cards = {c.pfc_id: c for c in render_focus(state)}
+        self.assertNotIn("focus-3", cards)
+        self.assertIn("Slot: Always on", cards["focus-1"].body)
 
     def test_pursuits_sort_by_code_within_their_tier(self):
         from trello_render import render_focus
@@ -501,7 +503,9 @@ class TestRenderFocusTitles(unittest.TestCase):
 
     def test_foundations_render_before_pursuits(self):
         from trello_render import render_focus
-        ids = [c.pfc_id for c in render_focus(self._state())]
+        state = self._state()
+        state["focus"][2]["parked"] = False
+        ids = [c.pfc_id for c in render_focus(state)]
         self.assertLess(ids.index("focus-3"), ids.index("focus-1"))
 
     def test_body_carries_primary_and_supporting_rates(self):

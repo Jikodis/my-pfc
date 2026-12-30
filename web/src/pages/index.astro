@@ -8,23 +8,24 @@
  * evening switch, which day to rate, which review is due, the one thing to look at.
  * The page only shows what it is handed. One-tap changes with fixed values write directly
  * (`ActionButton`, the area and room lights in `src/scripts/home-client.ts`, the rating,
- * and picks in `src/scripts/day-client.ts`); a due review links to `/review`; anything that needs wording
+ * in `src/scripts/day-client.ts`); the review form (`ReviewForm.astro`) sends its answers through the chat box; anything that needs wording
  * opens the chat with a prepared prompt.
  */
 import ActionButton from '../components/ActionButton.astro'
+import ReviewForm from '../components/ReviewForm.astro'
 import Band from '../components/Band.astro'
 import FocusMeter from '../components/FocusMeter.astro'
 import LeverRow from '../components/LeverRow.astro'
 import ProjectRow from '../components/ProjectRow.astro'
 import Light from '../components/Light.astro'
-import PickList from '../components/PickList.astro'
+import TaskMenu from '../components/TaskMenu.astro'
 import WhyLine from '../components/WhyLine.astro'
 import Base from '../layouts/Base.astro'
 import { COMMANDS, PROMPTS, QUICK_ADD, chatPrompt } from '../lib/chat/prompts'
 import { getHome, type Home, type HomeTask } from '../lib/computed'
 import { addDays, formatDate, formatTime12, formatWhen } from '../lib/dates'
 import { safe } from '../lib/safe'
-import { reviewHint } from '../lib/day'
+import { needsYouRows } from '../lib/menu-view'
 
 // One call per script per render: it starts a Python process.
 const home = safe(getHome)
@@ -33,13 +34,6 @@ const h: Home | null = home.ok ? home.value : null
 const failed = home.ok ? undefined : home.error
 
 const yesterday = h ? addDays(h.date, -1) : ''
-// Suggestions are for `pick_date` (tomorrow from about 6 PM, Python's switch); they
-// show while that day has no picks set, and before 6 PM also once every pick for
-// today is done (Python's `all_picks_done`), when Set adds to today's picks.
-const pickDayPicks = h ? (h.evening ? h.tomorrow_picks : h.picks) : null
-const addingToToday = !!h && !h.evening && h.all_picks_done && !!h.picks
-const keepPicks = addingToToday && h?.picks ? JSON.stringify({ critical: h.picks.critical_ids, bonus: h.picks.bonus_id }) : undefined
-const suggestMax = addingToToday ? 2 : 3
 
 const focusTiers: ['foundation' | 'pursuit' | 'consuming', string][] = [
   ['foundation', 'Foundations'], ['pursuit', 'Active Pursuits'], ['consuming', 'Currently Consuming'],
@@ -47,7 +41,6 @@ const focusTiers: ['foundation' | 'pursuit' | 'consuming', string][] = [
 const LIGHT_BUTTONS: [string, string][] = [['green', 'G'], ['yellow', 'Y'], ['red', 'R']]
 const lightWord = (l: string) => l.charAt(0).toUpperCase() + l.slice(1)
 // The registry's status words, as a person reads them.
-const statusLabel = (s: string) => (s === 'on-deck' ? 'On deck' : lightWord(s))
 
 const handOffPrompt = (t: HomeTask) => chatPrompt(PROMPTS.handOff, { title: t.title, id: t.id })
 const ratingRows: [string, string][] = [['energy', 'Energy'], ['mood', 'Mood'], ['focus', 'Focus']]
@@ -63,25 +56,27 @@ const syncText = !h ? '' : h.daily_sync.last_run === null
     : h.daily_sync.ok
       ? `Daily sync last OK ${formatWhen(h.daily_sync.last_run)}`
       : `Daily sync failed ${formatWhen(h.daily_sync.last_run)}`
-// A needs-you row that is also one of today's picks shows on the pick card only (Python's `in_picks`).
-const needsYou = h ? h.needs_you.filter((n) => !n.in_picks) : []
+// A needs-you task that is also on today's menu shows on its menu row only (Python's `on_menu`).
+const needsYou = h ? needsYouRows(h.needs_you) : []
 const lookPrompt = look
   ? look.kind === 'stale_areas' ? PROMPTS.rateAreas
     : look.kind === 'stalled_project' ? chatPrompt(PROMPTS.revive, { name: look.title })
     : COMMANDS.focus
   : null
 // Counts of stored fields for the card notes and the collapsed lines; no rule is decided here.
-const liveFocuses = h ? h.focus.filter((f) => !f.parked) : []
+const liveFocuses = h ? h.focus : []
 const redFocuses = liveFocuses.filter((f) => f.status === 'red').length
 const chronicFocuses = liveFocuses.filter((f) => f.chronic).length
 const stalledProjects = h ? h.projects.active.filter((p) => p.stalled).length : 0
 const greenAreas = h ? h.areas.rows.filter((r) => r.light === 'green').length : 0
 const greenRooms = h?.household ? h.household.rows.filter((r) => r.light === 'green').length : 0
-const dailyLogged = dailyHabits.filter((r) => r.logged_today).length
+const HABIT_STATE_WORD = { done: 'Done', not_yet: 'Not yet', not_done: 'Not done', no_data: 'No data' } as const
+const dailyDone = dailyHabits.filter((r) => r.state_today === 'done').length
 // The Habits band shows a Log today button only for a daily habit logged by hand and
-// not yet logged today; everything else folds behind a count (stored fields only).
+// not yet logged today; a habit a feed logs shows its state instead (stored fields only).
 const dailyToLog = dailyHabits.filter((r) => !r.auto_derived && !r.logged_today)
-const dailyRest = dailyHabits.filter((r) => r.auto_derived || r.logged_today)
+const dailyAuto = dailyHabits.filter((r) => r.auto_derived)
+const dailyLogged = dailyHabits.filter((r) => !r.auto_derived && r.logged_today)
 const yesterdayToLog = h ? h.habits.filter((r) => !r.auto_derived && !r.logged_yesterday) : []
 // Last night's levers by light, for the folded summary line: counts of stored marks.
 const leverCounts: [string, number][] = (['RED', 'YELLOW', 'GREEN'] as const).map((m) => [m.toLowerCase(), h?.pulse ? h.pulse.levers.filter((l) => l.mark === m).length : 0])
@@ -97,10 +92,15 @@ const WEEK_SHOWN = 3
 ---
 <Base title="PFC" heading={h ? formatDate(h.date) : 'PFC'}>
   <div class="home">
+    {/* The page reads the repo on every load; these three come from outside it. */}
+    <div class="page-refresh">
+      <button type="button" data-chat-prompt={COMMANDS.refresh} data-chat-send="1">Refresh</button>
+      <span class="sub">Fetches the calendar, turns starred email into tasks, and updates Trello.</span>
+    </div>
     <div class="zone zone-today">
       <div class="zone-head">
         <h2>Today</h2>
-        <p class="sub">Body first, then the picks.</p>
+        <p class="sub">Body first, then one thing from the menu.</p>
       </div>
       <div class="zone-grid">
 
@@ -119,6 +119,7 @@ const WEEK_SHOWN = 3
                 <div><span class="stat">{h.body.sleep_hours === null ? 'No data' : `${h.body.sleep_hours} h`}</span><span class="stat-label">slept</span></div>
                 {h.body.awake_minutes !== null && <div><span class="stat">{h.body.awake_minutes} min</span><span class="stat-label">awake in the night</span></div>}
               </div>
+              {h.health_changed_at && <p class="sub">Fitbit data last changed {formatWhen(h.health_changed_at)}</p>}
             </div>
           </div>
           <div class="panel levers-card">
@@ -170,7 +171,7 @@ const WEEK_SHOWN = 3
                 <button type="button" class="tap" data-rate="hyperfocused" data-value="yes" aria-pressed="false">Yes</button>
                 <button type="button" class="tap" data-rate="hyperfocused" data-value="no" aria-pressed="false">No</button>
               </div>
-              {/* Save sits in the grid's free cell, so the card stays two rows tall and the picks stay on the first screen. */}
+              {/* Save sits in the grid's free cell, so the card stays two rows tall and the menu stays on the first screen. */}
               <div class="actions rate-actions">
                 <button type="button" class="act-write save rate-save" disabled>Save rating</button>
                 <span class="day-status sub" role="status" aria-live="polite"></span>
@@ -181,10 +182,10 @@ const WEEK_SHOWN = 3
       )}
     </Band>
 
-    <Band band="tasks" title="The 2+1" bare error={failed}>
+    <Band band="tasks" title="Pick from these" bare error={failed}>
       {h && (
         <>
-          {/* One focus a day with the vision and value behind it: why the picks matter. */}
+          {/* One focus a day with the vision and value behind it: why the menu matters. */}
           {h.focus_of_day && (
             <p class="why-line">
               <span class="panel-label">Why</span>
@@ -193,46 +194,20 @@ const WEEK_SHOWN = 3
               {h.focus_of_day.value && <span class="sub"> &#8594; {h.focus_of_day.value}</span>}
             </p>
           )}
-          {/* Today's picks all day, Done buttons included; tomorrow's below from about 6 PM. */}
-          {h.picks ? <PickList picks={h.picks} doneButtons /> : h.evening && <p class="sub">No picks were set today.</p>}
-          {h.evening && (
+          {/* Today's menu all day; tomorrow's below it from about 6 PM. */}
+          <TaskMenu menu={h.menu} />
+          {h.evening && h.tomorrow_menu && (
             <>
-              <p class="panel-label">Tomorrow, {formatDate(h.pick_date)}</p>
-              {h.tomorrow_picks && <PickList picks={h.tomorrow_picks} doneButtons={false} />}
+              <p class="panel-label">Tomorrow, {formatDate(h.tomorrow_menu.date)}</p>
+              <TaskMenu menu={h.tomorrow_menu} day="tomorrow" />
             </>
           )}
           <div class="task-extras">
-          {(!pickDayPicks || addingToToday) && (h.suggested.length === 0 ? (
-            <p class="sub">Nothing to pick; add a task in chat</p>
-          ) : (
-            <div class="panel suggest" data-pick-date={h.pick_date} data-pick-max={suggestMax} data-keep-picks={keepPicks}>
-              <p class="card-title">{addingToToday ? 'Add to today' : `Set the picks for ${h.evening ? 'tomorrow' : 'today'}`}</p>
-              <p class="sub">{addingToToday
-                ? "Today's picks are done. Tap Set on one or two more to add them to today."
-                : 'Tap Set on up to three: the first two are the picks, a third is the bonus.'}</p>
-              <ul class="plain rows">
-                {h.suggested.map((t) => (
-                  <li title={t.id}>
-                    <span class="row-main"><span class="pick-title">{t.title}</span><WhyLine why={t.why} /></span>
-                    <span class="suggest-buttons">
-                      <button type="button" class="act pick-choice" data-pick-choice={t.id} aria-pressed="false" aria-label={`Set: ${t.title}`}>Set</button>
-                      <ActionButton action="complete-task" id={t.id} label="Already done" name={t.title} confirm="Mark done?" />
-                      <ActionButton action="skip-suggestion" id={t.id} label="Pick another" name={t.title} extra={h.pick_date} />
-                    </span>
-                  </li>
-                ))}
-              </ul>
-              <div class="actions">
-                <button type="button" class="act-write save" id="picks-save" disabled>{addingToToday ? 'Add to today' : 'Set these picks'}</button>
-                <span class="day-status sub" role="status" aria-live="polite"></span>
-              </div>
-            </div>
-          ))}
-          {/* What needs you: overdue and flagged items, a sync that needs a look, at most one due review, and the one thing Python says to look at. */}
-          {(needsYou.length > 0 || h.due_review || look || h.sync_needs_look) && (
+          {/* What needs you: overdue and flagged items, a sync that needs a look, the one thing Python says to look at, then the one review up now as its form. */}
+          {(needsYou.length > 0 || h.review || look || h.sync_needs_look) && (
             <div class="panel">
               <p class="card-title"><Light status="red" /> What needs you</p>
-              <ul class="plain rows">
+              {(needsYou.length > 0 || look || h.sync_needs_look) && <ul class="plain rows">
                 {needsYou.map((n) => (
                   <li title={n.id}>
                     <span class="row-main">{n.title} <span class="overdue">{n.date ? `${n.why} ${formatDate(n.date)}` : n.why}</span></span>
@@ -245,13 +220,6 @@ const WEEK_SHOWN = 3
                     <button type="button" class="act" data-chat-prompt={PROMPTS.syncFailed}>Find out why</button>
                   </li>
                 )}
-                {h.due_review && (
-                  <li title={h.due_review.id}>
-                    <span class="row-main"><strong>Review due:</strong> {h.due_review.label}{reviewHint(h.due_review.skill) && <span class="sub why">{reviewHint(h.due_review.skill)}</span>}</span>
-                    {/* Reviews happen on one page, one at a time: /review shows the form. */}
-                    <a class="review-start" href="/review">Start this review</a>
-                  </li>
-                )}
                 {look && (
                   <li>
                     <span class="row-main"><strong>Look at:</strong> {look.title} <span class="sub">{look.detail}{look.date && ` ${formatDate(look.date)}`}</span></span>
@@ -262,6 +230,20 @@ const WEEK_SHOWN = 3
                     )}
                   </li>
                 )}
+              </ul>}
+              {h.review && <ReviewForm review={h.review} />}
+            </div>
+          )}
+          {h.project_steps.length > 0 && (
+            <div class="panel">
+              <p class="card-title">Next project steps</p>
+              <ul class="plain rows">
+                {h.project_steps.map((t) => (
+                  <li title={t.id}>
+                    <span class="row-main">{t.critical && <span class="tag">Critical</span>} {t.title} <a class="sub" href={`/projects#${t.project_id}`}>{t.project}</a></span>
+                    <ActionButton action="complete-task" id={t.id} label="Done" name={t.title} confirm="Mark done?" />
+                  </li>
+                ))}
               </ul>
             </div>
           )}
@@ -289,11 +271,12 @@ const WEEK_SHOWN = 3
     </Band>
 
     <Band band="habits" title="Habits" size="half" error={failed}>
-      {h && dailyHabits.length > 0 && <p class="card-note sub">{dailyLogged} of {dailyHabits.length} daily habits logged today</p>}
+      {h && dailyHabits.length > 0 && <p class="card-note sub">{dailyDone} of {dailyHabits.length} daily habits done today</p>}
       {h && h.habits.length > 0 && (
         <>
-          {/* Only what still needs a tap today; the rest sits folded behind a count. */}
-          {dailyToLog.length === 0 ? <p class="sub">Every daily habit you log by hand is logged today.</p> : (
+          {/* First what still needs a tap today, then what a feed logs, each with its state;
+              what you already logged sits folded behind a count. */}
+          {dailyToLog.length + dailyAuto.length === 0 ? <p class="sub">Every daily habit is logged today.</p> : (
             <ul class="plain rows habit-rows">
               {dailyToLog.map((r) => (
                 <li title={`${r.id}: ${r.description}`}>
@@ -301,16 +284,22 @@ const WEEK_SHOWN = 3
                   <ActionButton action="log-habit" id={r.id} label="Log today" name={r.title_plain} />
                 </li>
               ))}
+              {dailyAuto.map((r) => (
+                <li title={`${r.id}: ${r.description} (logs itself)`} class={r.state_today === 'done' ? 'habit-done' : undefined}>
+                  <span class="row-main">{r.title_plain}</span>
+                  <span class={r.state_today === 'done' ? 'tag tag-done' : 'tag'}>{HABIT_STATE_WORD[r.state_today]}</span>
+                </li>
+              ))}
             </ul>
           )}
-          {dailyRest.length > 0 && (
+          {dailyLogged.length > 0 && (
             <details class="fold">
-              <summary>Logged today or automatic ({dailyRest.length})</summary>
+              <summary>Logged today ({dailyLogged.length})</summary>
               <ul class="plain rows habit-rows">
-                {dailyRest.map((r) => (
-                  <li title={`${r.id}: ${r.description}`} class={r.logged_today ? 'habit-done' : undefined}>
+                {dailyLogged.map((r) => (
+                  <li title={`${r.id}: ${r.description}`} class="habit-done">
                     <span class="row-main">{r.title_plain}</span>
-                    <span class={r.logged_today ? 'tag tag-done' : 'tag'}>{r.auto_derived ? (r.logged_today ? 'Logged today, automatic' : 'Automatic') : 'Logged today'}</span>
+                    <span class="tag tag-done">Logged today</span>
                   </li>
                 ))}
               </ul>
@@ -323,7 +312,7 @@ const WEEK_SHOWN = 3
                 {monthlyHabits.map((r) => (
                   <li title={`${r.id}: ${r.description}`} class={r.logged_today ? 'habit-done' : undefined}>
                     <span class="row-main">{r.title_plain}</span>
-                    {r.auto_derived ? <span class="tag">{r.logged_today ? 'Logged today, automatic' : 'Automatic'}</span>
+                    {r.auto_derived ? <span class={r.state_today === 'done' ? 'tag tag-done' : 'tag'}>{HABIT_STATE_WORD[r.state_today]}</span>
                       : r.logged_today ? <span class="tag tag-done">Logged today</span>
                       : <ActionButton action="log-habit" id={r.id} label="Log today" name={r.title_plain} />}
                   </li>
@@ -346,10 +335,18 @@ const WEEK_SHOWN = 3
           )}
         </>
       )}
-      {h && h.habits.length === 0 && <p class="muted">No habits.</p>}
+      {h && h.hand_habit && (
+        <p class="row-line" title={h.hand_habit.id}>
+          {h.hand_habit.light && <Light status={h.hand_habit.light} />}
+          <span class="sub">How it's going: </span><strong>{h.hand_habit.title}</strong>
+          <span class="sub"> · {h.hand_habit.light ? `${lightWord(h.hand_habit.light)}, ${h.hand_habit.age}` : 'not rated yet'}</span>
+        </p>
+      )}
+      {h && h.habits.length === 0 && !h.hand_habit && <p class="muted">No habits.</p>}
     </Band>
 
     <Band band="week" title="Week" size="half" error={failed}>
+      {h && <p class="card-note sub">{h.week_fetched_at ? `Calendar fetched ${formatWhen(h.week_fetched_at)}` : 'Calendar not fetched yet'}</p>}
       {h && (h.week.length === 0 ? <p class="muted">No calendar data yet.</p> : (
         <ul class="plain week">
           {h.week.map((d) => (
@@ -387,8 +384,9 @@ const WEEK_SHOWN = 3
         <>
           <p class="card-note sub">{redFocuses} of {liveFocuses.length} live focuses are red{chronicFocuses > 0 && `, ${chronicFocuses} of them for 2 weeks or more`}</p>
           {h.repick_nudge && (
-            <p class="callout">All six pursuit slots are full and one has been red four weeks or more. Time to re-pick.</p>
+            <p class="callout">Every focus slot is full and one has been red four weeks or more. Time to re-pick.</p>
           )}
+          {h.keep_alive && <p class="callout">{h.keep_alive}</p>}
           {focusTiers.map(([tier, label]) => {
             const rows = h.focuses[tier] ?? []
             return (
@@ -414,6 +412,19 @@ const WEEK_SHOWN = 3
               </>
             )
           })}
+          {h.parked_focuses.length > 0 && (
+            <details class="fold">
+              <summary>Parked and resting ({h.parked_focuses.length})</summary>
+              <ul class="plain rows">
+                {h.parked_focuses.map((f) => (
+                  <li title={f.id}>
+                    <span class="row-main">{f.title} <span class="sub">{f.label}</span></span>
+                    <ActionButton action="park-focus" id={f.id} label="Unpark" name={f.title} extra="off" />
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )}
           <div class="actions">
             <button type="button" class="act" data-chat-prompt={PROMPTS.repickFocus}>Re-pick focuses</button>
             <button type="button" class="act" data-chat-prompt={PROMPTS.addFocus}>Add a focus</button>
@@ -447,11 +458,11 @@ const WEEK_SHOWN = 3
           )}
           {h.projects.other.length > 0 && (
             <details class="more-projects fold">
-              <summary>Parked and on deck ({h.projects.other.length})</summary>
+              <summary>Parked ({h.projects.other.length})</summary>
               <ul class="plain rows">
                 {h.projects.other.map((p) => (
                   <li title={p.id}>
-                    <span class="row-main"><span class="tag">{statusLabel(p.status)}</span> {p.name}</span>
+                    <span class="row-main">{p.name}</span>
                     <ActionButton action="set-project" id={p.id} label="Activate" name={p.name} extra="active" />
                   </li>
                 ))}
@@ -721,24 +732,26 @@ const WEEK_SHOWN = 3
   .lever-counts { display:inline-flex; flex-wrap:wrap; gap:4px 14px; font-weight:600; vertical-align:baseline; }
   .levers-fold[open] > summary { margin-bottom:6px; }
 
-  /* The 2+1 */
+  /* The task menu */
   .picks { display:grid; grid-template-columns:repeat(auto-fit, minmax(min(280px, 100%), 1fr)); gap:16px; }
   .pick { background:var(--card); border:1px solid var(--border); border-radius:16px; padding:20px 22px; margin:0; display:flex; flex-direction:column; gap:8px; }
   .pick-first { border:2px solid var(--ink); }
-  .pick-bonus { background:transparent; border-style:dashed; border-color:var(--line); }
-  .pick-done { background:var(--panel); }
   .pick-kicker { font-size:12px; font-weight:700; letter-spacing:.08em; text-transform:uppercase; color:var(--sub); }
   .pick-first .pick-kicker { color:var(--ink); }
   .pick .pick-title { font-size:18px; font-weight:600; line-height:1.3; text-wrap:pretty; }
   .pick-title { color:var(--ink); }
-  .pick-title.done { color:var(--muted); }
   .pick-actions { margin-top:auto; padding-top:8px; }
   .pick-flag { font-size:14px; }
+  .task-menu + .panel-label { margin-top:16px; }
+  .task-menu .picks { margin-bottom:16px; }
+  .menu-rows > li { display:flex; flex-wrap:wrap; align-items:flex-start; justify-content:space-between; gap:6px 12px; padding:8px 0; margin:0; border-top:1px solid var(--panel); }
+  .menu-rows > li:first-child { border-top:0; }
+  .menu-rows .row-main { flex:1 1 16em; min-width:0; display:flex; flex-direction:column; gap:2px; }
   .pick-first .pick-actions button.act-write { background:var(--ink); color:var(--bg); padding:7px 20px; font-size:15px; }
   .task-extras { display:grid; grid-template-columns:repeat(auto-fit, minmax(min(340px, 100%), 1fr)); gap:16px; margin-top:16px; align-items:start; }
   .task-extras:empty { display:none; }
-  .suggest-buttons, .habit-buttons { display:inline-flex; flex-wrap:wrap; gap:6px; align-items:center; }
-  button.pick-choice[aria-pressed="true"], button.tap[aria-pressed="true"] { border-color:var(--ink); background:var(--ink); color:var(--bg); }
+  .menu-buttons, .habit-buttons { display:inline-flex; flex-wrap:wrap; gap:6px; align-items:center; }
+  button.tap[aria-pressed="true"] { border-color:var(--ink); background:var(--ink); color:var(--bg); }
 
   /* Rating taps */
   .rate-card { margin-top:16px; border:2px solid var(--ink); padding:12px 20px; }
@@ -751,7 +764,6 @@ const WEEK_SHOWN = 3
   .rate-rows { display:grid; grid-template-columns:repeat(auto-fit, minmax(min(360px, 100%), 1fr)); gap:0 28px; }
   .why-line { margin:0 0 12px; }
   .why-line .panel-label { display:inline; margin-right:8px; }
-  a.review-start { font-weight:700; font-size:14px; white-space:nowrap; }
   .tap-row { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin:10px 0; }
   .tap-label { min-width:9em; font-weight:600; }
   button.tap { min-width:2.6em; min-height:38px; font-weight:600; }
@@ -760,6 +772,7 @@ const WEEK_SHOWN = 3
   button.save:disabled { border-color:var(--border); color:var(--muted); cursor:default; }
 
   /* Habits, week */
+  .tag-critical { background:var(--red); color:#fff; }
   .habit-done .row-main { color:var(--sub); }
   .week { display:flex; flex-direction:column; }
   .week-day { display:grid; grid-template-columns:104px minmax(0, 1fr); gap:10px; padding:9px 10px; margin:0; border-top:1px solid var(--panel); border-radius:8px; }
@@ -826,4 +839,5 @@ const WEEK_SHOWN = 3
   .footer-tools { margin-top:36px; border-top:1px solid var(--border); padding-top:8px; }
   .sync { margin:12px 0 0; font-weight:600; }
   .sync-ok { color:var(--green-t); }
+  .page-refresh { display:flex; flex-wrap:wrap; align-items:center; gap:6px 12px; }
 </style>

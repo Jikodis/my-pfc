@@ -1,0 +1,61 @@
+---
+/**
+ * One day's task menu on the home page. `home_data.py` builds it; this only draws it.
+ *
+ * First the "On it" line: the tasks chosen for the day, and any chosen the day before
+ * and not finished, marked `from yesterday`. Today's line has Done, Done in chat and
+ * Put back on each (`onItView`). Then the ranked rows, then the back burner. No counts.
+ */
+import type { HomeMenu, HomeTask } from '../lib/computed'
+import { onItView, type MenuDay } from '../lib/menu-view'
+import { PROMPTS, chatPrompt } from '../lib/chat/prompts'
+import { formatDate } from '../lib/dates'
+import ActionButton from './ActionButton.astro'
+import MenuRow from './MenuRow.astro'
+
+interface Props {
+  menu: HomeMenu
+  day?: MenuDay
+}
+const { menu, day = 'today' } = Astro.props
+const onIt = onItView(day)
+const donePrompt = (t: HomeTask) => chatPrompt(PROMPTS.complete, { title: t.title, id: t.id })
+---
+<div class="task-menu">
+  {menu.on_it.length > 0 && (
+    <>
+      <p class="panel-label">{onIt.heading}</p>
+      <ul class="plain picks">
+        {menu.on_it.map((t, i) => (
+          <li class:list={['pick', onIt.buttons && i === 0 && 'pick-first']} title={t.id}>
+            {t.from_yesterday && <span class="pick-kicker">from yesterday</span>}
+            <span class="pick-title">{t.title}</span>
+            {t.flag && <span class="overdue pick-flag">{t.flag.why} {formatDate(t.flag.date)}</span>}
+            {onIt.buttons && (
+              <span class="pick-actions">
+                <ActionButton action="complete-task" id={t.id} label="Done" name={t.title} confirm="Mark done?">
+                  <button type="button" class="act" data-chat-prompt={donePrompt(t)} aria-label={`Done in chat: ${t.title}`}>Done in chat</button>
+                  {!t.from_yesterday && <ActionButton action="unchoose" id={t.id} label="Put back" name={t.title} extra={menu.date} />}
+                  {t.from_yesterday && <ActionButton action="skip-suggestion" id={t.id} label="Not today" name={t.title} extra={menu.date} />}
+                </ActionButton>
+              </span>
+            )}
+          </li>
+        ))}
+      </ul>
+    </>
+  )}
+  {menu.ranked.length + menu.back.length === 0 ? (
+    <p class="sub">Nothing to pick; add a task in chat</p>
+  ) : (
+    <div class="panel">
+      {menu.ranked.length > 0 && <ul class="plain rows menu-rows">{menu.ranked.map((t) => <MenuRow task={t} date={menu.date} />)}</ul>}
+      {menu.back.length > 0 && (
+        <>
+          <p class="panel-label">From the back burner</p>
+          <ul class="plain rows menu-rows">{menu.back.map((t) => <MenuRow task={t} date={menu.date} />)}</ul>
+        </>
+      )}
+    </div>
+  )}
+</div>

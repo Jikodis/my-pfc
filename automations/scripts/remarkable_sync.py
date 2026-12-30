@@ -16,7 +16,7 @@ Run every 10 minutes by the `pfc-remarkable-sync` timer. One run:
    only) which spots were marked. No ink means no Claude call, so a page that was
    only opened costs nothing.
 3. Save each mark through `web_write.py`, the web page's own writer (lock, commit,
-   push): a circled rating, a ticked 2+1 task, a ticked habit, a changed area light
+   push): a circled rating, a ticked menu task, a ticked habit, a changed area light
    with its reason. Each note (the inbox page, a page's note box, writing beside a
    task) becomes a card in Trello's 📥 Inbox list, word for word, for
    `/pfc-trello-inbox`. A filled review form runs `/pfc-review <id> answers <json>
@@ -32,7 +32,7 @@ Run every 10 minutes by the `pfc-remarkable-sync` timer. One run:
 State lives in `data/.remarkable/` (git-ignored): `state.json`, the uploaded pages
 as PNG and PDF, downloads and the overlay images Claude read. The pages sit at the
 top level of the tablet, never in a folder, so they are the first thing you see. A
-page whose name left `PAGE_NAMES` is read one last time, then deleted from the tablet.
+page whose name left `remarkable_pages.page_names()` is read one last time, then deleted from the tablet.
 
 Exit 0 on success or a handled problem (logged with 🟡); 1 when the cloud cannot be
 reached at all.
@@ -279,9 +279,9 @@ How to read each kind:
 - rating: which single number 1-5 in that row is circled, ticked or crossed. If two
   numbers are marked or it is unclear, give null for that row. The Hyperfocused row
   is "yes" or "no" (which word is circled), else null.
-- task, habit, swap, pick, park, drop, review-skip: a checkbox. Ticked, crossed, filled or
+- task, habit, park, drop, moved, review-skip: a checkbox. Ticked, crossed, filled or
   scribbled in = marked; put its spot number in "ticked". Each row may have two boxes
-  (done at the left, swap at the right edge): report only the one marked.
+  (done at the left, drop or moved at the right edge): report only the one marked.
 - area: which letter G, Y or R at the right of that row is circled (green, yellow,
   red). A row highlighted or scribbled in a colour also counts: green = green,
   yellow/orange = yellow, red/pink = red. Writing in the page's "Note for the agent"
@@ -381,13 +381,12 @@ def plan_writes(reading, marks, page_name=None):
             cmds.append((["complete-task", m["id"]], f"done: {title}"))
         elif m["kind"] == "habit":
             cmds.append((["log-habit", m["id"], m["date"]], f"habit: {title}"))
-        elif m["kind"] == "swap":
-            cmds.append((["drop-pick", m["date"], m["id"]], f"swapped out: {title}"))
         elif m["kind"] == "park":
             cmds.append((["park-focus", m["id"], "on"], f"parked focus: {title}"))
+        elif m["kind"] == "moved":
+            cmds.append((["move-to-work", m["id"]], f"moved to work: {title}"))
         elif m["kind"] == "drop":
             cmds.append((["drop-task", m["id"]], f"dropped: {title}"))
-    cmds += _plan_picks(reading, marks)
     for a in reading["areas"]:
         i = a.get("spot")
         light = (a.get("light") or "").lower()
@@ -415,37 +414,6 @@ def plan_writes(reading, marks, page_name=None):
         text = f"Also written on the {page or page_name or 'inbox'} page: {reading['other']}"
         cmds.append((["trello-inbox", text], f"inbox: {text[:40]}"))
     cmds += _plan_review(reading, marks)
-    return cmds
-
-
-def _plan_picks(reading, marks):
-    """Ticked suggestions become picks: the day's picks (minus any swapped out this
-    read) plus each ticked one, critical first up to two, then the bonus."""
-    ticked = {i for i in reading["ticked"] if isinstance(i, int) and 0 <= i < len(marks)}
-    swapped = {marks[i]["id"] for i in ticked if marks[i]["kind"] == "swap"}
-    by_day = {}
-    for i in sorted(ticked):
-        m = marks[i]
-        if m["kind"] != "pick":
-            continue
-        day = by_day.setdefault(m["date"], {"critical": [t for t in m["critical"] if t not in swapped],
-                                            "bonus": m["bonus"] if m["bonus"] not in swapped else None,
-                                            "titles": []})
-        if m["id"] in day["critical"] or m["id"] == day["bonus"]:
-            continue
-        if len(day["critical"]) < 2:
-            day["critical"].append(m["id"])
-        elif not day["bonus"]:
-            day["bonus"] = m["id"]
-        else:
-            continue
-        day["titles"].append(m["label"].split(": ", 1)[-1])
-    cmds = []
-    for day, d in by_day.items():
-        if not d["titles"]:
-            continue
-        cmd = ["set-picks", day, *d["critical"]] + ([f"bonus:{d['bonus']}"] if d["bonus"] else [])
-        cmds.append((cmd, "picked: " + ", ".join(d["titles"])))
     return cmds
 
 
@@ -661,8 +629,9 @@ def run(dry_run=False, force_upload=False):
         log("🔴 the reMarkable cloud did not answer (rmapi ls failed); sign-in may have expired")
         return 1
 
-    legacy = [n for n in state["docs"] if n not in remarkable_pages.PAGE_NAMES]
-    names = remarkable_pages.PAGE_NAMES + legacy
+    current = remarkable_pages.page_names()
+    legacy = [n for n in state["docs"] if n not in current]
+    names = current + legacy
     stats = {name: cloud_stat(name) for name in names}
     copies = cloud_copies(names)
     writing, read_now, summaries = set(), set(), []
@@ -727,7 +696,7 @@ def run(dry_run=False, force_upload=False):
     head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=REPO, capture_output=True, text=True).stdout.strip()
     stamp_now = f"{head}|{datetime.now(TZ).strftime('%Y-%m-%d %H')}"
     unchanged = (not read_now and not force_upload and stamp_now == state.get("drawn")
-                 and all(stats.get(n) is not None and n in state["docs"] for n in remarkable_pages.PAGE_NAMES))
+                 and all(stats.get(n) is not None and n in state["docs"] for n in current))
     if unchanged:
         save_state(state)
         return 0

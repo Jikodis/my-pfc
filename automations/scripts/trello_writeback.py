@@ -25,18 +25,18 @@ from trello_helper import (
     list_board_actions, get_card,
 )
 from trello_render import (
-    parse_pfc_frontmatter, INBOX_LIST_NAME, BODY_LIST, HABITS_LIST, PICKS_LIST, TASKS_LIST,
+    parse_pfc_frontmatter, INBOX_LIST_NAME, BODY_LIST, HABITS_LIST, MENU_LIST, TASKS_LIST,
     RATE_PREFIX, rating_answers,
 )
 import ndjson_file
-from pfc_writes import complete_task, drop_pick, log_habit, rate_day, set_picks
+from pfc_writes import complete_task, log_habit, rate_day, skip_suggestion
 
 REPO_ROOT = SCRIPT_DIR.parents[1]
 LOCAL_TZ = ZoneInfo(os.environ.get("LOCAL_TZ", "America/Denver"))
 
 # The lists whose cards the user ticks. Within them only task and habit cards are acted on;
-# the read-only cards around the picks (Why, What needs you) are skipped.
-INTERACTIVE_LISTS = {PICKS_LIST, TASKS_LIST, HABITS_LIST}
+# the read-only cards around the menu (tomorrow's menu, What needs you) are skipped.
+INTERACTIVE_LISTS = {MENU_LIST, TASKS_LIST, HABITS_LIST}
 HABIT_TYPES = {"habit-daily", "habit-monthly"}
 
 
@@ -116,13 +116,11 @@ def _append_ndjson(path, record):
     ndjson_file.append(path, record)
 
 
-def complete_task_from_card(api_key, token, card, tasks_path=None, events_path=None, log_date=None,
-                            focus_path=None):
-    """Mark the task done in tasks.ndjson, log event, tick the 2+1, archive the Trello card.
+def complete_task_from_card(api_key, token, card, tasks_path=None, events_path=None, log_date=None):
+    """Mark the task done in tasks.ndjson, log event, archive the Trello card.
 
     The completion date comes from *when the card was checked*, not when this sync
-    runs; see `log_habit_from_card` for why. The same date picks the daily-focus
-    record: a 2+1 task checked last night ticks last night's record.
+    runs; see `log_habit_from_card` for why.
 
     Returns:
       'completed' — task was open, now marked done; archive triggered.
@@ -131,15 +129,12 @@ def complete_task_from_card(api_key, token, card, tasks_path=None, events_path=N
     """
     tasks_path = tasks_path or REPO_ROOT / "6-tasks/_data/tasks.ndjson"
     events_path = events_path or REPO_ROOT / "6-tasks/_data/task_events.ndjson"
-    focus_path = focus_path or REPO_ROOT / "6-tasks/_data/daily-focus.ndjson"
     log_date = log_date or _local_date_from_iso(card.get("date_completed")) or _today_mt()
 
     tasks = _read_ndjson(tasks_path)
-    focus = _read_ndjson(focus_path)
     # New event rows only: the events file is appended to, never rewritten.
     new_events = []
-    status, info = complete_task(tasks, new_events, focus, card["pfc_id"], log_date, "trello",
-                                 focus_date=log_date)
+    status, _ = complete_task(tasks, new_events, card["pfc_id"], log_date, "trello")
     if status == "unknown":
         return "unknown"
 
@@ -147,8 +142,6 @@ def complete_task_from_card(api_key, token, card, tasks_path=None, events_path=N
         _write_ndjson(tasks_path, tasks)
         for event in new_events:
             _append_ndjson(events_path, event)
-        if info["focus_updated"]:
-            _write_ndjson(focus_path, focus)
 
     archive_card(api_key, token, card["trello_card_id"])
     return status
@@ -196,7 +189,7 @@ def log_habit_from_card(api_key, token, card, daily_path=None, monthly_path=None
 class GitCommitter:
     """Commits the one data file a new sync step just wrote, then pushes.
 
-    The rating card, a dropped pick and the auto-pick write wherever the sync runs:
+    The rating card and a skipped menu card write wherever the sync runs:
     the morning daily sync job, a server timer, a render after a web write. A change left
     uncommitted there blocks the web writer (it refuses a dirty file) and stops the
     VPS clone's fast-forward, so each of these steps commits its own file, by path,
@@ -293,92 +286,78 @@ def sync_rating(api_key, token, board_id, today=None, days_path=None, committer=
     return status
 
 
-TWO_PLUS_ONE_LIST = PICKS_LIST
-
-
 def _local_midnight_utc(today: str) -> str:
     """Local midnight of `today`, as a UTC ISO timestamp (Trello's `since`)."""
     start = datetime.fromisoformat(today).replace(tzinfo=LOCAL_TZ)
     return start.astimezone(ZoneInfo("UTC")).strftime("%Y-%m-%dT%H:%M:%S.000Z")
 
 
-def sync_dropped_picks(api_key, token, board_id, today=None, focus_path=None, tasks_path=None, committer=None):
-    """Archiving a ✅ The 2+1 card in Trello drops that pick from today's 2+1; the task
-    stays open in the backlog (pfc_writes.drop_pick).
+def _archived_by_hand(api_key, token, board_id, today) -> dict:
+    """{card id: card name} for the menu cards a person archived since local midnight.
 
-    Read from the board's archive actions since local midnight. Only an archive a
-    person made in a Trello client counts: those carry no `appCreator`, while every
-    archive made through the API (the render, this sync, --rebuild, --reset-list)
-    carries one with authType `appKeyToken`, so the board's own clean-up is never read
-    as a drop. Only an open task that is still an undone pick today is dropped.
-    Returns the dropped task ids.
+    An archive made in a Trello client has no `appCreator`. One made through the API (the
+    render, this sync) has one, so the board's own clean-up is never read as a skip.
     """
+    actions = list_board_actions(api_key, token, board_id, "updateCard:closed",
+                                 since=_local_midnight_utc(today))
+    found = {}
+    for action in actions or []:
+        data = action.get("data") or {}
+        card = data.get("card") or {}
+        if action.get("appCreator") or not card.get("closed") \
+                or (data.get("list") or {}).get("name") != MENU_LIST:
+            continue
+        found.setdefault(card["id"], card.get("name") or "")
+    return found
+
+
+def _open_menu_card_ids(api_key, token, board_id) -> set:
+    """The pfc-ids that have an open card on the menu list now."""
+    list_ids = {l["id"] for l in list_lists(api_key, token, board_id, filter_="open") if l["name"] == MENU_LIST}
+    cards = list_cards_on_board(api_key, token, board_id, filter_="open")
+    return {parse_pfc_frontmatter(c.get("desc", ""))["pfc-id"] for c in cards if c.get("idList") in list_ids}
+
+
+def sync_skipped_cards(api_key, token, board_id, today=None, focus_path=None, tasks_path=None, committer=None):
+    """Archiving a menu card on Trello is the web page's "Not today": the task is hidden
+    for the day and stays open (pfc_writes.skip_suggestion). Returns the skipped task ids.
+
+    Only a task in today's menu view counts. An archive the repo has since moved past is
+    ignored, so it cannot undo a later choice: the list holds an open card for the task
+    again, or the task is now chosen and the archived card was not yet named "On it".
+    """
+    import home_data
+    import task_menu
     focus_path = focus_path or REPO_ROOT / "6-tasks/_data/daily-focus.ndjson"
     tasks_path = tasks_path or REPO_ROOT / "6-tasks/_data/tasks.ndjson"
     today = today or _today_mt()
-    actions = list_board_actions(api_key, token, board_id, "updateCard:closed",
-                                 since=_local_midnight_utc(today))
-    card_ids = []
-    for a in actions or []:
-        data = a.get("data") or {}
-        if a.get("appCreator"):
-            continue
-        if (data.get("list") or {}).get("name") != TWO_PLUS_ONE_LIST:
-            continue
-        if not (data.get("card") or {}).get("closed"):
-            continue
-        card_ids.append(data["card"]["id"])
-    if not card_ids:
+    archived = _archived_by_hand(api_key, token, board_id, today)
+    if not archived:
         return []
     committer = committer or GitCommitter()
     if not committer.ready(focus_path):
         return []
-    open_ids = {t.get("id") for t in _read_ndjson(tasks_path) if t.get("status") == "open"}
+    titles = {t["id"]: t.get("description") or t["id"] for t in _read_ndjson(tasks_path) if t.get("status") == "open"}
     focus = _read_ndjson(focus_path)
-    dropped = []
-    for cid in dict.fromkeys(card_ids):
-        pfc_id = parse_pfc_frontmatter(get_card(api_key, token, cid, fields="desc").get("desc", ""))["pfc-id"]
-        if pfc_id in open_ids and drop_pick(focus, today, pfc_id) == "dropped":
-            dropped.append(pfc_id)
-    if dropped:
+    menu, _ = home_data.day_menu(today, focus)
+    view = task_menu.view(menu, focus, today, set(titles), {t["id"] for t in home_data.menu_candidates(today)})
+    in_view = {*(r["id"] for r in view["on_it"]), *view["ranked"], *(r["id"] for r in view["back"])}
+    chosen = set((task_menu.record_for(focus, today) or {}).get("chosen") or [])
+    back_on_board = _open_menu_card_ids(api_key, token, board_id)
+    skipped = []
+    for card_id, name in archived.items():
+        desc = get_card(api_key, token, card_id, fields="desc").get("desc", "")
+        task_id = parse_pfc_frontmatter(desc)["pfc-id"]
+        outdated = task_id in back_on_board or (task_id in chosen and not name.startswith("On it"))
+        if task_id not in in_view or outdated or task_id in skipped:
+            continue
+        if skip_suggestion(focus, today, task_id, menu) != "unchanged":
+            skipped.append(task_id)
+    if skipped:
         _write_ndjson(focus_path, focus)
-        committer.commit(focus_path, f"focus: set {today} (dropped on Trello)")
-    return dropped
-
-
-def auto_pick_today(now=None, focus_path=None, committer=None):
-    """Set today's 2+1 from the home page's suggester when the user has set none
-    (home_data.auto_picks), through pfc_writes.set_picks with `source: "auto"`.
-
-    Idempotent: a record that already holds picks, the user's or the system's, is left
-    alone, and so is a day trimmed on Trello. Nothing happens from the evening
-    hour, when the suggestions card sets tomorrow. The change is committed and pushed
-    (GitCommitter); off the write branch or with the file already dirty, nothing is
-    written ('not_ready'). Returns 'picked' | 'kept' | 'evening' | 'not_ready'.
-    """
-    import home_data
-    focus_path = focus_path or REPO_ROOT / "6-tasks/_data/daily-focus.ndjson"
-    now = now or datetime.now(LOCAL_TZ).replace(tzinfo=None)
-    if now.hour >= home_data.EVENING_HOUR:
-        return "evening"
-    today = now.date().isoformat()
-    focus = _read_ndjson(focus_path)
-    record = next((r for r in focus if r.get("date") == today), None)
-    # Cheap check first: the suggester reads the whole repo, so it runs only on a day
-    # that could still be picked.
-    if home_data.auto_picks({"evening": False, "suggested": [{"id": "-"}]}, record) is None:
-        return "kept"
-    committer = committer or GitCommitter()
-    if not committer.ready(focus_path):
-        return "not_ready"
-    plan = home_data.auto_picks(home_data.build_home({}, now), record)
-    if plan is None:
-        return "kept"
-    critical, bonus = plan
-    set_picks(focus, today, critical, bonus, source="auto")
-    _write_ndjson(focus_path, focus)
-    committer.commit(focus_path, f"focus: set {today} (auto-pick)")
-    return "picked"
+        more = f" and {len(skipped) - 1} more" if len(skipped) > 1 else ""
+        committer.commit(focus_path, f"focus: skip {titles[skipped[0]]}{more} (on Trello)")
+    return skipped
 
 
 def sync_completed(api_key, token, board_id):
@@ -406,21 +385,16 @@ def sync_completed(api_key, token, board_id):
             counters["skipped"] += 1
     # Each step below is fail-safe: the completions above are already saved.
     try:
-        counters["picks_dropped"] = len(sync_dropped_picks(api_key, token, board_id))
+        counters["menu_skipped"] = len(sync_skipped_cards(api_key, token, board_id))
     except Exception as exc:  # noqa: BLE001
-        print(f"   🟡 dropped-pick sync failed: {exc}", file=sys.stderr)
-        counters["picks_dropped"] = 0
+        print(f"   🟡 skipped-card sync failed: {exc}", file=sys.stderr)
+        counters["menu_skipped"] = 0
     try:
         rated = sync_rating(api_key, token, board_id)
     except Exception as exc:  # noqa: BLE001
         print(f"   🟡 day rating sync failed: {exc}", file=sys.stderr)
         rated = None
     counters["days_rated"] = 1 if rated in ("added", "updated") else 0
-    try:
-        counters["picks_auto_set"] = 1 if auto_pick_today() == "picked" else 0
-    except Exception as exc:  # noqa: BLE001
-        print(f"   🟡 auto-pick failed: {exc}", file=sys.stderr)
-        counters["picks_auto_set"] = 0
     # When this machine last pulled Trello into the repo: the 🤖 Brief card's last line.
     try:
         (REPO_ROOT / "data" / ".trello-last-sync").write_text(datetime.now(LOCAL_TZ).isoformat())

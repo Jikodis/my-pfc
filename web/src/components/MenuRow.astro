@@ -1,0 +1,30 @@
+---
+/**
+ * One row of a day's task menu: the title, a deadline flag, the back burner's reason,
+ * the why line, and the two buttons. `I'll do this` moves it to the day's "On it"
+ * line; `Not today` hides it for that day. No Done here: that appears once a task is
+ * chosen, so the menu never reads as a list of undone work.
+ */
+import type { HomeTask, MenuFlag } from '../lib/computed'
+import { formatDate } from '../lib/dates'
+import ActionButton from './ActionButton.astro'
+import WhyLine from './WhyLine.astro'
+
+interface Props {
+  task: HomeTask & { flag?: MenuFlag; label?: string }
+  date: string
+}
+const { task, date } = Astro.props
+---
+<li title={task.id}>
+  <span class="row-main">
+    <span class="pick-title">{task.title}</span>
+    {task.label && <span class="sub">{task.label}</span>}
+    {task.flag && <span class="overdue pick-flag">{task.flag.why} {formatDate(task.flag.date)}</span>}
+    <WhyLine why={task.why} />
+  </span>
+  <span class="menu-buttons">
+    <ActionButton action="choose" id={task.id} label="I'll do this" name={task.title} extra={date} />
+    <ActionButton action="skip-suggestion" id={task.id} label="Not today" name={task.title} extra={date} />
+  </span>
+</li>

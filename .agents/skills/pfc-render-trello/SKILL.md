@@ -73,7 +73,7 @@ If `7-habits/_data/habits-daily.ndjson` or `habits-monthly.ndjson` changed, comm
 
 ### Step 2 — Run the render
 
-Email is NOT rendered to a dashboard list. Labeled inbox emails become tasks via `pfc-email-triage` Step 0 (run daily by the daily sync job when installed, `scripts/daily-sync.sh`), and those show up as ordinary task cards. To refresh them, run `/pfc-email-triage`, not this skill.
+Email is NOT rendered to a dashboard list. Starred inbox emails become tasks via `pfc-email-triage` Step 0 (run daily by the daily sync job when installed, `scripts/daily-sync.sh`), and those show up as ordinary task cards. To refresh them, run `/pfc-email-triage`, not this skill.
 
 ```bash
 python3 automations/scripts/trello_render.py \

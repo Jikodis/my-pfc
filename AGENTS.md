@@ -127,8 +127,8 @@ The system follows a **VAVFPTH** model: Values → Areas → Visions → Focus �
 - `2-areas/` — second brain notes organized by life area; each area folder has a `statement.md` with its area statement
 - `3-visions/` — long-term direction tied to an area (e.g. "ship a side project," "build a sustainable habit"). 0–2 active visions per area. No deadlines. See `3-visions/README.md`. Add via `/pfc-add-vision`. The annual vision-brainstorm exercise lives here too (`3-visions/_data/vision-brainstorm.ndjson`, captured via `/pfc-vision-brainstorm`).
 - `4-focus/` — the **Focus** layer (quarter horizon, between Visions and Projects): the scarce, capped, traffic-lit set of what's actively pursued now. `_data/focus.ndjson` registry; managed by `/pfc-focus`, rendered to the `🎯 Current Focus` Trello list. See `4-focus/README.md`.
-- `5-projects/` — short-term projects (1-3 months; up to 12 active — a runaway backstop, not a focus cap). Project markdown files at the top of the folder; `_data/projects.ndjson` registry. May declare an optional `vision:` link in metadata.
-- `6-tasks/` — tasks, focus picks, and event log. `_data/tasks.ndjson`, `_data/tasks-archive.ndjson`, `_data/task_events.ndjson`, `_data/daily-focus.ndjson`.
+- `5-projects/` — short-term projects (1-3 months; at most 4 active, at most 2 of them critical; the rest are parked). Project markdown files at the top of the folder; `_data/projects.ndjson` registry. May declare an optional `vision:` link in metadata.
+- `6-tasks/` — tasks, the daily task menu, and event log. `_data/tasks.ndjson`, `_data/tasks-archive.ndjson`, `_data/task_events.ndjson`, `_data/daily-focus.ndjson`.
 - `7-habits/` — daily and monthly habit logs. `_data/habits-daily.ndjson`, `_data/habits-monthly.ndjson`. Schema in `config/habit_schema.yaml`.
 
 Convention: each VAVFPTH-numbered folder uses a `_data/` subfolder for structured data (NDJSON). Markdown content (READMEs, project notes, vision files) lives at the top of the folder.
@@ -139,7 +139,7 @@ Under any one **Area**, four time-horizons stack. This is the ground-truth hiera
 
 - **Area** — *where this lives.* Permanent; never "done." The backbone every object names.
 - **Vision** — *where I'm headed.* Horizon: **years**, no deadline; may rest dormant (a valid state).
-- **Focus** — *what I'm actually on now.* Horizon: **a quarter**; scarce, capped, traffic-lit (🟢 going, 🟡 slipping, 🔴 not happening, 🅿️ parked); re-picked quarterly. Three tiers: 🧱 Foundations, 🎯 Active Pursuits (max 6), 🎧 Currently Consuming.
+- **Focus** — *what I'm actually on now.* Horizon: **a quarter**; scarce, capped, traffic-lit (🟢 going, 🟡 slipping, 🔴 not happening, 🅿️ parked); re-picked quarterly. Three tiers: 🧱 Foundations, 🎯 Active Pursuits (one per slot, `config/focus.yaml`), 🎧 Currently Consuming.
 - **Habit** — *today's rep.* Horizon: **a day**; binary daily log.
 
 **Linking rule:** every object names exactly one Area (nothing floats). Vertical links (Vision→Focus, Focus→Project) are optional, recorded only when real, never invented — **link to your nearest real parent, one hop up, never double-link**; the chain gives you everything above it transitively. The one required link is Focus→Habit: every active foundation/pursuit names its vehicle habits (first is primary and drives the derived traffic light).
@@ -151,7 +151,7 @@ The always-present picture of the whole system — both the structure above and 
 ### Other top-level folders
 
 - `0-me/` — personal context files about who you are and how you operate: `profile.md` (always-loaded summary), `working-with-me.md` (collaboration profile), `schedule-patterns.md` (fixed weekly availability), `questions.md` (life questions). Optional deep-reference files (`personality.md`, `core-psychology.md`) can be created during onboarding — see `/pfc-onboarding`.
-- `data/` — non-VAVFPTH state and knowledge: `day-tracking.ndjson`, `findings.ndjson`, `hypotheses.ndjson`, `insights.ndjson`, `grounding.ndjson` (Front-of-Mind anchors, see `data/AGENTS.md`), `review-ledger.ndjson`, `revive-events.ndjson`, `supplements.ndjson`, `ai-news.ndjson` (every blog post AI News kept or skipped, [`docs/ai-news.md`](docs/ai-news.md)). Also the temp path for atomic NDJSON updates: `data/.jq_update.tmp`. (Life wheel and household status live in `2-areas/_data/` — they're area-scoped, not global.)
+- `data/` — non-VAVFPTH state and knowledge: `day-tracking.ndjson`, `findings.ndjson`, `hypotheses.ndjson`, `insights.ndjson`, `grounding.ndjson` (Front-of-Mind anchors, see `data/AGENTS.md`), `review-ledger.ndjson`, `revive-events.ndjson`, `supplements.ndjson`, `what-works.ndjson` (what you tried changing and whether it worked), `focus-checkins.ndjson` (weekly session counts for the slot that takes turns), `not-moving.json` (the weekly "Not moving" review's snoozed items), `ai-news.ndjson` (every blog post AI News kept or skipped, [`docs/ai-news.md`](docs/ai-news.md)). Also the temp path for atomic NDJSON updates: `data/.jq_update.tmp`. (Life wheel and household status live in `2-areas/_data/` — they're area-scoped, not global.)
 - `config/` — schemas (`task_schema.yaml`, `habit_schema.yaml`, `project_schema.yaml`, etc.), persona registry, automation settings.
 - `docs/` — cross-cutting **system** documentation (how the system works, not personal data): `calendar-scheduling.md`, `data-model.md`, `cadences.md`, `conventions.md`, `automation-policy.md`, `architecture.md`, `workflows.md`, `ideas.md`, `system-map.md`, `remarkable.md`, `ai-news.md`, `trello-dashboard.md`, `trmnl-plugins.md`, and `duet/` (the Claude Duet operator guide).
 - `notes/` — generated reports (daily summaries, yearly check-ins).
@@ -172,8 +172,8 @@ Connections between values, areas, visions, projects, tasks, and habits happen n
 | [`2-areas/`](2-areas/AGENTS.md) | Area data files, area items and check-ins, life wheel and household ratings, per-area notes |
 | [`4-focus/`](4-focus/AGENTS.md) | Focus registry, tiers and caps, vehicle habits |
 | [`5-projects/`](5-projects/AGENTS.md) | Project schema, velocity calc, daily project status, vision linkage, `pfc-revive` slippage |
-| [`6-tasks/`](6-tasks/AGENTS.md) | Task ops + `jq` patterns, archival policy, daily focus 2+1, task breakdown, agent delegation, slippage pointer |
-| [`7-habits/`](7-habits/AGENTS.md) | Habit tracking, unlogged = missed (rate math), auto-derived habits, append pattern |
+| [`6-tasks/`](6-tasks/AGENTS.md) | Task ops + `jq` patterns, archival policy, the daily task menu, task breakdown, agent delegation, slippage pointer |
+| [`7-habits/`](7-habits/AGENTS.md) | Habit tracking, measured vs hand-rated habits, unlogged = missed and `No data` days (rate math), append pattern |
 | [`data/`](data/AGENTS.md) | Supplements, insights / hypotheses / findings, graduation flow |
 | [`trmnl/`](trmnl/AGENTS.md) | TRMNL plugin folder layout, design-system hard rules, payload budget, local preview loop |
 | [`web/`](web/AGENTS.md) | Page and data-access rules, Python-backed numbers, data-file coverage, display rules, chat panel, one-click writes, launch agent |
@@ -186,7 +186,7 @@ If a rule applies cross-cutting (e.g. dates, commits, response style, calendar s
 
 ### Auto-commit (no confirmation needed)
 - Task capture (add/complete/move)
-- Daily focus picks
+- The daily task menu, and choosing from it
 - Habit logging
 - Day tracking entries
 - Daily check-in appends
@@ -209,7 +209,11 @@ Out-of-scope changes discovered mid-execution still fall under "Ask before commi
 ### Commit message conventions
 - `task: add [description]`
 - `task: complete [description]`
-- `focus: set [date]`
+- `task: move to work [description]`
+- `focus: menu [date]`
+- `focus: choose [title]`
+- `focus: unchoose [title]`
+- `focus: skip [title]`
 - `habit: log [date]`
 - `track: log day [date]`
 - `checkin: record [date]`
@@ -291,25 +295,25 @@ The Gmail connector is available via MCP. Use it when:
 - Daily planning or a check-in should include a brief email priority summary
 - I reference a specific email or conversation
 
-**Labeled emails are an inbox-to-task pipeline — there is no Email Priorities dashboard list.** Email priority is a manually-applied 3×3 label grid (AA–CC): first letter is importance, second is urgency; A > B > C on both axes. Labels are applied manually, so labeled emails may already be read — do NOT filter by read status. Every Gmail query must include `in:inbox` so archived emails are excluded at the search layer.
+**Starred emails are an inbox-to-task pipeline — there is no Email Priorities dashboard list.** Email priority is the Gmail star type, set by hand, so starred emails may already be read — do NOT filter by read status. Every Gmail query must include `in:inbox` so archived emails are excluded at the search layer.
 
-- `AA` = top priority (critical + urgent)
-- `AB` / `BA` = high
-- `AC` / `BB` / `CA` = medium
-- `BC` / `CB` = low
-- `CC` = lowest
-- Unprocessed = unread and in no priority tier
+- Red exclamation mark (`has:red-bang`) = top (`AA`)
+- Red star (`has:red-star`) = high (`AB`)
+- Yellow star (`has:yellow-star`, and any type not listed) = medium (`BB`)
+- Green star (`has:green-star`) = low (`BC`)
+- Blue star (`has:blue-star`) = lowest (`CC`)
+- Unprocessed = unread and not starred
 
-**Every labeled inbox email becomes a task automatically** — bidirectional reconciliation in `pfc-email-triage` Step 0, run daily by the evening check-in:
-- **Forward:** a labeled inbox email with no linked task → auto-create a task (`priority` = the tier, `impact`/`urgency` from the tier, `area` inferred from the subject, linked by `source_email_thread_id`).
-- **Reverse:** a linked task whose email left the inbox (archived/deleted externally) → auto-complete the task.
+**Every starred inbox email becomes a task automatically** — bidirectional reconciliation in `pfc-email-triage` Step 0, run by the evening check-in, the daily sync and `/pfc-refresh`:
+- **Forward:** a starred inbox email with no linked task → auto-create a task (`priority` = the tier, `impact`/`urgency` from the tier, `area` inferred from the subject, linked by `source_email_thread_id`).
+- **Reverse:** a linked task whose email left the inbox (archived/deleted externally) or lost its star → auto-complete the task.
 Dedup by thread id across live + archive, so no duplicates and no respawns. See the `pfc-email-triage` skill for the full workflow and queries.
 
 Do not proactively read my email unless I ask. Email data is supplementary context — the repo is canonical.
 
 ## Trello dashboard
 
-The PFC system mirrors to a Trello board (`TRELLO_DASHBOARD_BOARD_ID`) for an at-a-glance phone view. Repo is canonical; Trello is a rendered cache, with write-back only for cards checked off from the mobile widget, the ticks on the rating card in `🦸 Body first`, and a `✅ The 2+1` card you archive (drops that pick); the sync also sets today's 2+1 itself when none is set (`source: "auto"`). Skills: `pfc-trello-inbox` (process the `📥 Inbox` captures; optionally unattended every 10 minutes with `PFC_TRELLO_INBOX=1`), `pfc-render-trello` (refresh every list; the only on-demand path that also refreshes `🗓️ Week` from a live calendar fetch), `pfc-sync-trello` (apply checked-off cards to the repo). Renders also run as a fail-safe end-step of the write skills and from the git post-commit hook (opt out with `PFC_SKIP_TRELLO_RENDER=1`). The lists follow the web home page, in its order, right after `📥 Inbox` (`trello_home.py` builds them from `home_data.build_home`), and a render never touches `📥 Inbox`. The optional daily sync job ([`docs/install/daily-sync.md`](docs/install/daily-sync.md), `PFC_DAILY_SYNC=1`) pulls Trello ticks, labeled emails and the calendar cache into the repo each morning. **Before changing anything that renders to Trello, read [`docs/trello-dashboard.md`](docs/trello-dashboard.md)**: the list-by-list reference, the render triggers, and the card conventions.
+The PFC system mirrors to a Trello board (`TRELLO_DASHBOARD_BOARD_ID`) for an at-a-glance phone view. Repo is canonical; Trello is a rendered cache, with write-back only for cards checked off from the mobile widget, the ticks on the rating card in `🦸 Body first`, and a `🍽️ Pick from these` card you archive ("Not today": hides that task for the day). Nothing on Trello picks tasks for you. Skills: `pfc-trello-inbox` (process the `📥 Inbox` captures; optionally unattended every 10 minutes with `PFC_TRELLO_INBOX=1`), `pfc-render-trello` (refresh every list; the only on-demand path that also refreshes `🗓️ Week` from a live calendar fetch), `pfc-sync-trello` (apply checked-off cards to the repo). Renders also run as a fail-safe end-step of the write skills and from the git post-commit hook (opt out with `PFC_SKIP_TRELLO_RENDER=1`). The lists follow the web home page, in its order, right after `📥 Inbox` (`trello_home.py` builds them from `home_data.build_home`), and a render never touches `📥 Inbox`. The optional daily sync job ([`docs/install/daily-sync.md`](docs/install/daily-sync.md), `PFC_DAILY_SYNC=1`) pulls Trello ticks, labeled emails and the calendar cache into the repo each morning. **Before changing anything that renders to Trello, read [`docs/trello-dashboard.md`](docs/trello-dashboard.md)**: the list-by-list reference, the render triggers, and the card conventions.
 
 ## TRMNL e-ink dashboard
 
@@ -317,13 +321,13 @@ TRMNL is the **ambient** surface, a screen in the room, as opposed to Trello on 
 
 ## Web UI
 
-An optional home for the whole system in a browser: a local Astro app at `http://127.0.0.1:4323` (launch agent template `automations/launchd/com.pfc.web.plist`; install and restart: [`docs/install/web-ui.md`](docs/install/web-ui.md)). It holds no state and binds to `127.0.0.1` only. A chat drawer runs `claude -p` in this repo. Only twelve actions write directly (task `Done` and `Drop`, habit logs, focus `Park`/`Unpark`, the day rating, the 2+1 picks, the review stamp, skipping a suggested task, an area or room light, retiring a Front-of-Mind anchor, and switching a project between active and parked), all through `automations/scripts/web_write.py`, which commits and pushes each change under the lock `data/.web-write.lock`. Every number with a rule behind it comes from Python (`automations/scripts/home_data.py`, read through `web_data.py --home`), never TypeScript. The home page (`/`) holds the daily loop: the rating card while the day is unrated, the Habits band's Log buttons, the 2+1 band's suggestions (tomorrow's picks from 6 PM on), and a "What needs you" card that shows at most one due rolling review with a link to `/review`. `/review` shows that review as a form (`automations/scripts/review_forms.py`, the same review `/pfc-review` shows in chat); Save puts `/pfc-review <id> answers <json>` in the chat box for Claude to apply. Findings, hypotheses and insights are agent-only: no page shows them. Every job the page does also has a chat skill, so the web UI is never required. Rules for working on it: [`web/AGENTS.md`](web/AGENTS.md).
+An optional home for the whole system in a browser: a local Astro app at `http://127.0.0.1:4323` (launch agent template `automations/launchd/com.pfc.web.plist`; install and restart: [`docs/install/web-ui.md`](docs/install/web-ui.md)). It holds no state and binds to `127.0.0.1` only. A chat drawer runs `claude -p` in this repo. Only fourteen actions write directly (task `Done` and `Drop`, moving a work task out, habit logs, focus `Park`/`Unpark`, the day rating, choosing a task from the menu and un-choosing it, the review stamp, skipping a suggested task, an area or room light, retiring a Front-of-Mind anchor, and switching a project between active and parked), all through `automations/scripts/web_write.py`, which commits and pushes each change under the lock `data/.web-write.lock`. Every number with a rule behind it comes from Python (`automations/scripts/home_data.py`, read through `web_data.py --home`), never TypeScript. The home page (`/`) holds the daily loop: the rating card while the day is unrated, the Habits band's Log buttons, the "Pick from these" band (a menu of about eight tasks: "I'll do this" moves one to "On it today", "Not today" hides it for the day; tomorrow's menu shows from 6 PM), and a "What needs you" card that shows the one review up now as a form of at most three rows (`automations/scripts/review_forms.py`, the same review every surface and `/pfc-review` show; `/review` is the same form on its own page). One `Refresh` button at the top runs `/pfc-refresh` (calendar, starred email, Trello). `/tasks` lists the open tasks in no project, `/projects` each project with its tasks, and `/work` the tasks for the day job, to copy into the system the job uses. **A task in an open project is listed under that project, never on the task list or the menu** (`home_data.project_home`, one rule for every surface); each active project's next task is on the Next project steps card. On the review form, Save puts `/pfc-review <id> answers <json>` in the chat box for Claude to apply. Findings, hypotheses and insights are agent-only: no page shows them. Every job the page does also has a chat skill, so the web UI is never required. Rules for working on it: [`web/AGENTS.md`](web/AGENTS.md).
 
 **A data file the web writer touches must stay line-stable.** The writer rewrites only the lines it changed (`automations/scripts/ndjson_file.py`) and refuses when a file it needs has uncommitted edits, so a skill that edits a data file should commit it in the same turn.
 
 ## reMarkable pages
 
-An optional **carried** surface, for a reMarkable tablet: `0 - Inbox`, three pages mirroring the web home page's groups in its order (`1 - Today`, `2 - This quarter`, `3 - Always`), `4 - Review` (the one due review as a form) and `5 - Tasks` (every open task over several pages), at the top level of the tablet, never in a folder. You write on them: circled ratings, ticked 2+1 tasks and habits, swapped or newly picked 2+1 tasks, parked focuses, a circled light on a hand-set area, a "Note for the agent" box on each page, a filled review form, and free notes on the inbox page. Every 10 minutes the `pfc-remarkable-sync` timer reads new ink (Claude only when there is ink), saves it through `web_write.py`, sends notes to Trello's 📥 Inbox list for `/pfc-trello-inbox` (or the unattended inbox timer, which writes its replies back onto the page), applies a review form with `/pfc-review <id> answers <json> unattended`, and redraws the pages. **A band added to or removed from the web home page gets the same change in `automations/scripts/remarkable_pages.py`.** Full reference: [`docs/remarkable.md`](docs/remarkable.md). The one folder on the tablet is `AI News`: kept posts from the AI blogs in `config/ai_news.yaml`, also read aloud in a private podcast feed ([`docs/ai-news.md`](docs/ai-news.md)).
+An optional **carried** surface, for a reMarkable tablet: `0 - Inbox`, three pages mirroring the web home page's groups in its order (`1 - Today`, `2 - This quarter`, `3 - Always`), `4 - Review` (the one review up now as a form), `5 - Tasks` (every open task in no open project), `5 - Work` (while there are work tasks) and one page per active project (`6 - Critical - <project>`, `7 - <project>`), at the top level of the tablet, never in a folder. You write on them: circled ratings, ticked task-menu rows (done) and habits, parked focuses, a circled light on a hand-set area, a "Note for the agent" box on each page, a filled review form, and free notes on the inbox page. Every 10 minutes the `pfc-remarkable-sync` timer reads new ink (Claude only when there is ink), saves it through `web_write.py`, sends notes to Trello's 📥 Inbox list for `/pfc-trello-inbox` (or the unattended inbox timer, which writes its replies back onto the page), applies a review form with `/pfc-review <id> answers <json> unattended`, and redraws the pages. **A band added to or removed from the web home page gets the same change in `automations/scripts/remarkable_pages.py`.** Full reference: [`docs/remarkable.md`](docs/remarkable.md). The one folder on the tablet is `AI News`: kept posts from the AI blogs in `config/ai_news.yaml`, also read aloud in a private podcast feed ([`docs/ai-news.md`](docs/ai-news.md)).
 
 ## Claude Duet threads
 
@@ -339,7 +343,7 @@ Optional. A Claude Duet thread runs in a fresh cloud clone of this repo: no `.en
 
 **Before creating or moving any calendar event, read `docs/calendar-scheduling.md`.** The summary: always pull the full day from the in-scope calendars, check every existing event for overlap with the target slot (not just the target hour), and never schedule on top of an existing event. This applies to single events AND to batch scheduling of course/study series.
 
-**Every PFC-generated event title starts with the literal prefix `PFC - `** — first characters, before any emoji, so the calendar sorts and filters cleanly (`PFC - 🎯 2+1 anchor (post-work)`). Applies to anything the system creates: the 2+1 anchors, check-in reminders, `pfc-schedule-focus` per-task events, course-series batches. Never rename one of the user's own events into the PFC namespace. See `docs/calendar-scheduling.md` § "Title prefix".
+**Every PFC-generated event title starts with the literal prefix `PFC - `** — first characters, before any emoji, so the calendar sorts and filters cleanly (`PFC - ⭐ Draft the outline`). Applies to anything the system creates: check-in reminders, `pfc-schedule-focus` per-task events, course-series batches. Never rename one of the user's own events into the PFC namespace. See `docs/calendar-scheduling.md` § "Title prefix".
 
 **Three recurring failure modes — load these every time:**
 
@@ -351,13 +355,9 @@ Full rules in `docs/calendar-scheduling.md` § "The anchor rule", § "Check recu
 
 **For batch scheduling (>~3 events), the rule is non-negotiable:** pull each target date with NO `fullText` filter (a `fullText` query returns only matching events, not conflicts), build the full proposed schedule offline, show the user the table BEFORE creating events, and verify every date after.
 
-The 2+1 lives on a single recurring daily anchor slot (pick times that fit your week — e.g. weekday late-afternoon, weekend morning). The evening check-in annotates **tomorrow's** anchor instance with tomorrow's pre-committed tasks. No per-task events are created. The standalone `pfc-schedule-focus` skill is still available for manual placement on demand (e.g. via `pfc-revive` for a reschedule).
+The task menu lives on the web page, Trello, TRMNL, the reMarkable and in chat, not on the calendar. `pfc-schedule-focus` places a chosen task on the calendar when the user asks for a time (e.g. via `pfc-revive` for a reschedule).
 
-**Anchor must never drift from the pick — always re-annotate on every 2+1 change.** Whenever a day's 2+1 is set, re-picked, or a single slot is swapped — in the evening check-in OR an ad-hoc chat change for *any* date (today included) — immediately update **that date's** anchor calendar instance so its title and description match the `daily-focus.ndjson` record. Update the specific instance (`<seriesId>_<YYYYMMDD>T…`), not the series. This is mandatory: a 2+1 write that leaves the calendar showing stale picks is a bug. Applies to same-day re-picks, not just the night-before flow.
-
-**Anchor titles carry the two critical picks** — `PFC - 🎯 2+1 (post-workout): Renew passport · Draft the deck`. A bare `2+1 anchor` title means the slot arrives without saying what it's for, and the description is one tap too many on mobile at the moment the slot fires. Bonus and project slots stay in the description; four items in a title is unreadable on a phone.
-
-**Wide-open days bypass the 2+1 entirely.** On a weekend / holiday / PTO day with under ~2 hours of hard commitments, `/pfc-plan-open-day` lays the whole day out as a chain of calendar blocks and folds that day's anchor instance into the chain — the whole day is the plan. The evening check-in detects this shape for tomorrow and offers to build the plan the night before, skipping the 2+1 flow when accepted.
+**Wide-open days bypass the task menu entirely.** On a weekend / holiday / PTO day with under ~2 hours of hard commitments, `/pfc-plan-open-day` lays the whole day out as a chain of calendar blocks — the whole day is the plan. The evening check-in detects this shape for tomorrow and offers to build the plan the night before, skipping the menu when accepted.
 
 ## Values alignment — required for all projects, habits, and strategic tasks
 
@@ -378,7 +378,7 @@ Every open task carries `agent_doable`: `yes` (an agent runs it start to finish)
 Two places it shows up:
 
 - **Capture**: `pfc-add-task` sets the field on every new task.
-- **Picking**: `pfc-pick-tasks` offers the hand-off batch *before* suggesting the 2+1. A task an agent can finish must never occupy a 2+1 slot; those slots are for work only the user can do.
+- **Picking**: `pfc-pick-tasks` offers the hand-off batch *before* printing the task menu. A task an agent can finish is never a menu row; the menu is for work only the user can do.
 
 **The bar for `no` is "the doing is the point."** "It'd be faster if I just did it" is not a reason to keep a task.
 
@@ -412,8 +412,9 @@ The always-loaded ground-truth profile (Who / Brain / How to work with this brai
 ## System cadences
 
 See `docs/cadences.md` for the full schedule. Key rhythms:
-- **Daily (the evening spine):** `/pfc-evening-checkin` — rate/log today, habits, rolling reviews (≤2 due items), Current Focus trickle, then set tomorrow's 2+1 + anchor annotation. There is no separate morning ritual. With the optional web UI installed, its home page does the same daily loop with buttons (rating card, habit Log buttons, tomorrow's 2+1 from 6 PM on, the one due review).
-- **Rolling reviews:** the old weekly/monthly/quarterly rituals are folded into a ledger (`data/review-ledger.ndjson`) that drips ≤2 due items per evening. `/pfc-review` and the web UI's `/review` page run one review at a time as a short form, picked by `automations/scripts/review_forms.py` (never done first, then most overdue, skipping one with nothing to ask); keep saying "next" to clear a backlog. Covers stale-task triage, focus accuracy, life wheel, project progress, vision activation, insights, trend analysis, quarterly Focus re-pick, etc.
+- **Daily (the evening spine):** `/pfc-evening-checkin` — rate/log today, habits, the one review up now, Current Focus trickle, then a look at tomorrow's task menu. There is no separate morning ritual. With the optional web UI installed, its home page does the same daily loop with buttons (rating card, habit Log buttons, the task menu, tomorrow's from 6 PM on, the one review).
+- **Rolling reviews:** the old weekly/monthly/quarterly rituals are folded into a ledger (`data/review-ledger.ndjson`). Every surface shows the one review up now, picked by `automations/scripts/review_forms.py`, as a form of at most 3 rows, with no count and no lateness; `/pfc-review` applies the answers. A review with nothing to ask is stamped, and the ones an agent can do from the data are done by the daily sync, which leaves one sentence only when something needs you. Covers stale tasks, one thing not moving, habits, life areas, visions, insights, trends, the quarterly Focus re-pick, etc.
+- **The four big reviews** come ahead of the others, by name and part, while their window is open: weekly on Sunday and Monday; monthly the 4th to 8th; quarterly the 9th to 15th of January, April, July and October; yearly January 16 to February 5. A missed one waits for its next window.
 - **Yearly:** `/pfc-yearly-checkin` — values, area statements, questions, vision brainstorm, big direction.
 
 ## Data formats

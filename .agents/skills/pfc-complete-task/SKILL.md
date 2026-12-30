@@ -24,19 +24,10 @@ All tasks live in `6-tasks/_data/tasks.ndjson`.
      '{task_id:$id, event:"completed", timestamp:$ts}' \
      >> 6-tasks/_data/task_events.ndjson
    ```
-6. If this task is in today's `daily-focus.ndjson` record, update the focus record's `completed` array (or `bonus_completed`):
-   ```bash
-   TODAY=$(TZ="${LOCAL_TZ:-America/Denver}" date '+%Y-%m-%d')
-   jq -c --arg d "$TODAY" --arg id "TASK_ID" '
-     if .date == $d then
-       if (.critical // [] | index($id)) then .completed = ((.completed // []) + [$id] | unique)
-       elif .bonus == $id then .bonus_completed = true
-       else . end
-     else . end' 6-tasks/_data/daily-focus.ndjson > data/.jq_update.tmp && mv data/.jq_update.tmp 6-tasks/_data/daily-focus.ndjson
-   ```
+6. Leave `daily-focus.ndjson` alone: it records what was offered and chosen, and the completion event above is what says a menu task got done.
 
 7. **REQUIRED — do not skip.** Update any matching calendar events on today's primary calendar so the `✅` prefix appears on the title. Without this, the write-path is broken and the calendar will silently drift out of sync with `tasks.ndjson`. Scope is today only — past/future days are not touched. See `docs/calendar-scheduling.md` §Completion sync for the full rules. In brief:
-   a. Derive date variables (if not already set in step 6):
+   a. Derive date variables (if not already set):
       ```bash
       TODAY=$(TZ="${LOCAL_TZ:-America/Denver}" date '+%Y-%m-%d')
       TOMORROW=$(TZ="${LOCAL_TZ:-America/Denver}" date -d "$TODAY +1 day" '+%Y-%m-%d')
@@ -61,7 +52,7 @@ All tasks live in `6-tasks/_data/tasks.ndjson`.
 
 10. **Refresh Trello dashboard** (fail-safe)
 
-    If `TRELLO_DASHBOARD_BOARD_ID` is set in `.env`, refresh the board so the completed task drops off `✅ Tasks` and `✅ The 2+1` immediately.
+    If `TRELLO_DASHBOARD_BOARD_ID` is set in `.env`, refresh the board so the completed task drops off `✅ Tasks` and `🍽️ Pick from these` immediately.
 
     ```bash
     python3 automations/scripts/trello_render.py 2>&1

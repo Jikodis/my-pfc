@@ -1,7 +1,6 @@
 # Project metadata schema for 5-projects/_data/projects.ndjson
-# No small cap on active projects — the validator's runaway backstop is 12.
-# A project is a group of tasks that belong together, not a claim on attention.
-# The scarcity layer is 4-focus/ (max 6 active pursuits), not this registry.
+# At most 4 active; fewer is fine, and the rest are parked (scripts/validate.sh).
+# At most 2 of the active ones are `critical: true`: they come first on every list.
 # Percentage tracking: total_parts and completed_parts drive completion %.
 
 project:
@@ -15,12 +14,16 @@ project:
   active:
     type: boolean
     required: true
-    constraint: "runaway backstop of 12 active; not a focus cap"
+    constraint: "at most 4 active at a time"
   status:
     type: string
-    enum: ["active", "on-deck", "parked", "done", "dropped"]
+    enum: ["active", "parked", "done", "dropped"]
     required: false
-    note: "on-deck = wanted next, not started (active false); parked = deliberately stopped (active false). Absent reads as active when active is true, on-deck otherwise."
+    note: "parked = not now (active false), which covers wanted next as well as stopped. Absent reads as active when active is true, parked otherwise."
+  critical:
+    type: boolean
+    required: false
+    constraint: "at most 2, each on an active project; parking a project clears it"
   excitement:
     type: string
     enum: ["low", "medium", "high"]

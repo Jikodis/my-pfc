@@ -22,7 +22,7 @@ When summarizing a project:
    ```
 5. Present a concise summary:
    - Project purpose and which life area it relates to
-   - Status (`active`, `on-deck`, `parked`, `done`, or `dropped`), excitement, impact, urgency
+   - Status (`active`, `parked`, `done`, or `dropped`), excitement, impact, urgency
    - **Completion percentage** (completed_parts / total_parts)
    - **Velocity** (parts/week and estimated completion date based on observed pace; flag 🟢 / 🟡 / 🔴 vs deadline — see below)
    - Open tasks count

@@ -10,14 +10,15 @@
 #      per date (a duplicate row would count a habit twice in every rate)
 #   5. projects.ndjson has required fields and id format
 #   6. Cross-file integrity:
-#      - daily-focus critical/bonus/skipped task ids exist in tasks.ndjson or tasks-archive.ndjson
-#      - daily-focus uses the canonical string-array schema (no legacy object shape)
+#      - daily-focus task ids (menu, back, chosen, skipped, critical, bonus) exist in tasks.ndjson or tasks-archive.ndjson
+#      - daily-focus records are a task menu (menu/back/chosen/skipped) or the older critical/bonus shape
 #      - project.area values exist as lowercase folders in 2-areas/
 #      - habit_schema.yaml habit.area values exist as folders in 2-areas/
 #      - daily habit count ≤ 14 (config/habit_schema.yaml cap)
 #  12. config/onboarding.ndjson schema (feature pattern, status enum, date format)
 #  17. 2-areas/_data/area-items.ndjson + area-checkins.ndjson (config/area_item_schema.yaml)
 #  18. data/ai-news.ndjson (docs/ai-news.md): url, source, status and decision enums
+#  19. 6-tasks/_data/recurring.ndjson (config/recurring_task_schema.yaml)
 #
 # Usage: scripts/validate.sh
 # Exit 0 on success, 1 on any failure. Safe to run as a pre-commit hook.
@@ -32,7 +33,7 @@ fail() { echo "  ✗ $*" >&2; FAIL=1; }
 ok()   { echo "  ✓ $*"; }
 
 # ── 1. NDJSON parse ───────────────────────────────────────────────────────────
-echo "[1/18] NDJSON parse validation"
+echo "[1/19] NDJSON parse validation"
 for f in data/*.ndjson 2-areas/_data/*.ndjson 3-visions/_data/*.ndjson 4-focus/_data/*.ndjson 5-projects/_data/*.ndjson 6-tasks/_data/*.ndjson 7-habits/_data/*.ndjson; do
   [ -s "$f" ] || { ok "$(basename "$f") (empty)"; continue; }
   if ! jq -e . "$f" >/dev/null 2>&1; then
@@ -43,7 +44,7 @@ for f in data/*.ndjson 2-areas/_data/*.ndjson 3-visions/_data/*.ndjson 4-focus/_
 done
 
 # ── 2. Skill frontmatter ──────────────────────────────────────────────────────
-echo "[2/18] Skill frontmatter lint"
+echo "[2/19] Skill frontmatter lint"
 for dir in .agents/skills/*/; do
   skill_name=$(basename "$dir")
   f="${dir}SKILL.md"
@@ -69,7 +70,7 @@ for dir in .agents/skills/*/; do
 done
 
 # ── 3. tasks.ndjson schema ────────────────────────────────────────────────────
-echo "[3/18] tasks.ndjson schema"
+echo "[3/19] tasks.ndjson schema"
 TASKS=6-tasks/_data/tasks.ndjson
 if [ -s "$TASKS" ]; then
   bad=$(jq -c '
@@ -83,6 +84,7 @@ if [ -s "$TASKS" ]; then
       ([.urgency] | inside(["high","medium","low"]) | not) or
       ((.project // null) == null) or
       ((.created // "") == "") or
+      (has("work") and (.work | type) != "boolean") or
       ((.agent_doable // null) != null and
         ([.agent_doable] | inside(["yes","partly","no"]) | not)) or
       ((.depends_on // null) != null and (
@@ -101,7 +103,7 @@ if [ -s "$TASKS" ]; then
 fi
 
 # ── 4. habit logs: declared ids, and one row per habit per date ───────────────
-echo "[4/18] habit logs (declared habit_ids, no duplicate rows)"
+echo "[4/19] habit logs (declared habit_ids, no duplicate rows)"
 HABITS=7-habits/_data/habits-daily.ndjson
 SCHEMA=config/habit_schema.yaml
 if [ -s "$HABITS" ] && [ -f "$SCHEMA" ]; then
@@ -160,7 +162,7 @@ for f in 7-habits/_data/habits-daily.ndjson 7-habits/_data/habits-monthly.ndjson
 done
 
 # ── 5. projects.ndjson schema ─────────────────────────────────────────────────
-echo "[5/18] projects.ndjson schema"
+echo "[5/19] projects.ndjson schema"
 PROJECTS=5-projects/_data/projects.ndjson
 if [ -s "$PROJECTS" ]; then
   bad=$(jq -c '
@@ -182,36 +184,49 @@ if [ -s "$PROJECTS" ]; then
     ok "projects.ndjson ($(wc -l <"$PROJECTS" | tr -d ' ') records conform)"
   fi
 
-  # Active-project runaway backstop. Deliberately high: a project is just a
-  # group of tasks that belong together, and several can sit open while only a
-  # few get worked at a time. The scarcity layer is 4-focus/, not this file.
+  # At most 4 active projects: the rest are parked, one status for everything not on now.
   active=$(jq -c 'select(.active == true)' "$PROJECTS" | wc -l | tr -d ' ')
-  if [ "$active" -gt 12 ]; then
-    fail "projects.ndjson — $active active projects (backstop is 12; prune or pause some)"
+  if [ "$active" -gt 4 ]; then
+    fail "projects.ndjson — $active active projects (at most 4: park the others)"
   else
-    ok "projects.ndjson — $active active projects (≤12)"
+    ok "projects.ndjson — $active active projects (≤4)"
+  fi
+  bad_status=$(jq -r 'select((.status // "parked") | IN("active","parked","done","dropped") | not) | "\(.name) (\(.status))"' "$PROJECTS")
+  [ -n "$bad_status" ] && fail "projects.ndjson — status is active, parked, done or dropped (on-deck is now parked): $(echo "$bad_status" | paste -sd, -)" \
+    || ok "projects.ndjson — statuses valid"
+  critical=$(jq -r 'select(.critical == true) | .name' "$PROJECTS")
+  not_active=$(jq -r 'select(.critical == true and .active != true) | .name' "$PROJECTS")
+  if [ "$(printf '%s' "$critical" | grep -c .)" -gt 2 ]; then
+    fail "projects.ndjson — more than 2 critical projects: $(echo "$critical" | paste -sd, -)"
+  elif [ -n "$not_active" ]; then
+    fail "projects.ndjson — critical: true on a project that is not active: $(echo "$not_active" | paste -sd, -)"
+  else
+    ok "projects.ndjson — critical projects valid (≤2, all active)"
   fi
 fi
 
 # ── 6. Cross-file integrity ──────────────────────────────────────────────────
-echo "[6/18] Cross-file integrity"
+echo "[6/19] Cross-file integrity"
 
 FOCUS=6-tasks/_data/daily-focus.ndjson
 ARCHIVE=6-tasks/_data/tasks-archive.ndjson
 
-# 6a. daily-focus schema: critical is string-array, bonus is string or null,
-#     skipped is an optional string-array, calendar_events is an optional object of
-#     {task_id: {event_id, start, end}}.
+# 6a. daily-focus schema. Two shapes are valid and may share the file:
+#     - a task menu: menu (at most 5), back (at most 3), chosen and skipped, all
+#       string-arrays; no id in both menu and back, or in both chosen and skipped;
+#     - the older record: critical is a string-array, bonus is string or null.
+#     calendar_events is optional in both: {task_id: {event_id, start, end}}.
 if [ -s "$FOCUS" ]; then
-  bad_shape=$(jq -c '
+  bad_shape=$(jq -r '
     select(
-      (.critical | type != "array") or
-      ([.critical[]? | type] | unique | . != [] and . != ["string"]) or
+      ((has("menu") or has("critical")) | not) or
+      ([.menu, .back, .chosen, .skipped, .critical, .completed] | map(select(. != null))
+        | any(type != "array" or any(.[]; type != "string"))) or
+      ((.menu | arrays | length) > 5) or
+      ((.back | arrays | length) > 3) or
+      ((((.menu | arrays) // []) - (((.menu | arrays) // []) - ((.back | arrays) // []))) != []) or
+      ((((.chosen | arrays) // []) - (((.chosen | arrays) // []) - ((.skipped | arrays) // []))) != []) or
       ((.bonus // null) != null and (.bonus | type) != "string") or
-      ((.skipped // null) != null and (
-        (.skipped | type) != "array" or
-        ([.skipped[] | type] | unique | . != [] and . != ["string"])
-      )) or
       ((.calendar_events // null) != null and (
         (.calendar_events | type) != "object" or
         ([.calendar_events | to_entries[] | .value
@@ -222,15 +237,15 @@ if [ -s "$FOCUS" ]; then
   ' "$FOCUS")
   if [ -n "$bad_shape" ]; then
     while IFS= read -r d; do
-      fail "daily-focus.ndjson — record dated $d has non-canonical shape (critical must be string[], bonus string or null, skipped string[] or absent, calendar_events object or absent)"
+      fail "daily-focus.ndjson — record dated $d has a wrong shape (a menu needs menu string[] of at most 5, back of at most 3, chosen and skipped string[], and no id in two of them; an older record needs critical string[], bonus string or null; calendar_events object or absent)"
     done <<< "$bad_shape"
   else
-    ok "daily-focus.ndjson — all records use canonical string schema"
+    ok "daily-focus.ndjson — every record has a valid shape"
   fi
 
   # 6b. daily-focus task_ids must resolve to a task in live or archive
   jq -r '.id' 6-tasks/_data/tasks.ndjson "$ARCHIVE" 2>/dev/null | sort -u > /tmp/.validate-task-ids
-  dangling=$(jq -r '(.critical[]?), (.bonus // empty), (.skipped[]?)' "$FOCUS" \
+  dangling=$(jq -r '(.menu[]?), (.back[]?), (.chosen[]?), (.skipped[]?), (.critical[]?), (.bonus // empty)' "$FOCUS" \
              | sort -u \
              | while read -r tid; do
                  [ -z "$tid" ] && continue
@@ -281,6 +296,37 @@ if [ -f "$SCHEMA" ] && [ -d "2-areas" ]; then
     done <<< "$bad_habit_area"
   else
     ok "habit_schema.yaml — all habit.area values match 2-areas/ folders"
+  fi
+fi
+
+# 6d2. a hand-rated habit (scored: false) names the area item its light comes from, and
+# nothing that would log it; an area item with a question holds the answer.
+if [ -f "$SCHEMA" ]; then
+  bad_hand=$(python3 - "$SCHEMA" 2-areas/_data/area-items.ndjson <<'PY'
+import json, pathlib, sys
+try:
+    import yaml
+except ImportError:
+    sys.exit(0)
+schema = yaml.safe_load(open(sys.argv[1])) or {}
+path = pathlib.Path(sys.argv[2])
+rows = [json.loads(l) for l in path.read_text().splitlines() if l.strip()] if path.exists() else []
+asked = {r.get("id") for r in rows if r.get("question")}
+for h in (schema.get("daily_habits") or []) + (schema.get("monthly_habits") or []):
+    if h.get("scored") is not False:
+        if h.get("item"):
+            print(f"{h['id']}: `item` belongs to a habit with `scored: false`")
+        continue
+    if h.get("item") not in asked:
+        print(f"{h['id']}: `item` must name an area item that has a question")
+    if h.get("auto_derived") or h.get("workout") or h.get("calendar"):
+        print(f"{h['id']}: hand-rated (scored: false) and logged by a feed at once")
+PY
+)
+  if [ -n "$bad_hand" ]; then
+    while IFS= read -r line; do fail "habit_schema.yaml — $line"; done <<< "$bad_hand"
+  else
+    ok "habit_schema.yaml — hand-rated habits name their area item"
   fi
 fi
 
@@ -362,7 +408,7 @@ if [ -f "$PERSONA_CFG" ] && [ -f "$PERSONA_REG" ]; then
 fi
 
 # ── 7. findings.ndjson schema + cross-file ─────────────────────────────────────
-echo "[7/18] findings.ndjson schema + cross-file"
+echo "[7/19] findings.ndjson schema + cross-file"
 FINDINGS=data/findings.ndjson
 if [ -s "$FINDINGS" ]; then
   bad=$(jq -c '
@@ -427,7 +473,7 @@ else
 fi
 
 # ── 8. supplements.ndjson schema ──────────────────────────────────────────────
-echo "[8/18] supplements.ndjson schema"
+echo "[8/19] supplements.ndjson schema"
 SUPP=data/supplements.ndjson
 if [ -s "$SUPP" ]; then
   bad=$(jq -c '
@@ -459,7 +505,7 @@ else
 fi
 
 # ── 9. insights.ndjson schema ─────────────────────────────────────────────────
-echo "[9/18] insights.ndjson schema"
+echo "[9/19] insights.ndjson schema"
 INSIGHTS=data/insights.ndjson
 if [ -s "$INSIGHTS" ]; then
   bad=$(jq -c '
@@ -500,7 +546,7 @@ else
 fi
 
 # ── 10. Future-dated date-stamped fields (UTC vs local slip detection) ───────
-echo "[10/18] No future-dated records (catches UTC vs local-tz date slips)"
+echo "[10/19] No future-dated records (catches UTC vs local-tz date slips)"
 LOCAL_TZ="${LOCAL_TZ:-America/Denver}"
 TODAY_MT=$(TZ="$LOCAL_TZ" date '+%Y-%m-%d')
 
@@ -536,15 +582,15 @@ if [ -s 6-tasks/_data/task_events.ndjson ]; then
 fi
 
 # daily-focus.ndjson — date must not be > tomorrow_MT.
-# The 2+1 may be pre-staged one night ahead (the web home page sets tomorrow's picks
-# in the evening), so the ceiling is today+1, not today.
+# Tomorrow's task menu can be stored one night ahead (choosing from it in the evening
+# saves it), so the ceiling is today+1, not today.
 TOMORROW_MT=$(TZ="$LOCAL_TZ" date -d 'tomorrow' '+%Y-%m-%d' 2>/dev/null \
   || TZ="$LOCAL_TZ" date -v+1d '+%Y-%m-%d')
 if [ -s 6-tasks/_data/daily-focus.ndjson ]; then
   future=$(jq -r --arg t "$TOMORROW_MT" 'select((.date // "") > $t) | .date' 6-tasks/_data/daily-focus.ndjson)
   if [ -n "$future" ]; then
     while IFS= read -r d; do
-      fail "daily-focus.ndjson — date $d is beyond tomorrow ($TOMORROW_MT MT); the 2+1 can be pre-staged at most one day ahead"
+      fail "daily-focus.ndjson — date $d is beyond tomorrow ($TOMORROW_MT MT); a menu can be stored at most one day ahead"
     done <<< "$future"
   else
     ok "daily-focus.ndjson — no record beyond tomorrow"
@@ -621,7 +667,7 @@ if [ -s data/hypotheses.ndjson ]; then
 fi
 
 # ── 11. hypotheses.ndjson schema ──────────────────────────────────────────────
-echo "[11/18] hypotheses.ndjson schema"
+echo "[11/19] hypotheses.ndjson schema"
 HYP=data/hypotheses.ndjson
 if [ -s "$HYP" ]; then
   bad=$(jq -c '
@@ -647,7 +693,7 @@ else
 fi
 
 # ── 12. config/onboarding.ndjson schema ───────────────────────────────────────
-echo "[12/18] config/onboarding.ndjson schema"
+echo "[12/19] config/onboarding.ndjson schema"
 ONBOARDING=config/onboarding.ndjson
 if [ ! -f "$ONBOARDING" ]; then
   ok "onboarding.ndjson (not present — skipping)"
@@ -671,7 +717,7 @@ else
 fi
 
 # ── 13. revive-events.ndjson schema + cross-ref ───────────────────────────────
-echo "[13/18] revive-events.ndjson schema"
+echo "[13/19] revive-events.ndjson schema"
 REVIVE=data/revive-events.ndjson
 if [ ! -s "$REVIVE" ]; then
   ok "revive-events.ndjson (empty)"
@@ -709,7 +755,7 @@ else
 fi
 
 # ── 14. focus.ndjson schema + cross-refs ──────────────────────────────────────
-echo "[14/18] focus.ndjson schema"
+echo "[14/19] focus.ndjson schema"
 FOCUS_FILE=4-focus/_data/focus.ndjson
 if [ ! -s "$FOCUS_FILE" ]; then
   ok "focus.ndjson (empty)"
@@ -741,14 +787,21 @@ else
     ok "focus.ndjson — all area values resolve"
   fi
 
-  # Every active foundation/pursuit must declare at least one vehicle habit.
-  # A focus with no vehicle is unmeasurable — see docs/habit-mechanics.md.
-  no_vehicle=$(jq -r 'select(.retired_date==null and .tier!="consuming"
-                             and ((.habits // []) | length) == 0) | .title' "$FOCUS_FILE")
+  # Every active foundation/pursuit must declare at least one vehicle: a habit or a
+  # project. A focus with no vehicle is unmeasurable — see docs/habit-mechanics.md.
+  no_vehicle=$(jq -r 'select(.retired_date==null and .tier!="consuming" and .parked!=true
+                             and (((.habits // []) + (.projects // [])) | length) == 0) | .title' "$FOCUS_FILE")
   if [ -n "$no_vehicle" ]; then
-    fail "focus.ndjson — focus with no vehicle habit: $(echo "$no_vehicle" | tr '\n' ',')"
+    fail "focus.ndjson — focus with no vehicle habit or project: $(echo "$no_vehicle" | tr '\n' ',')"
   else
-    ok "focus.ndjson — every active foundation/pursuit declares a vehicle habit"
+    ok "focus.ndjson — every active foundation/pursuit declares a vehicle"
+  fi
+  unknown_vehicle=$(jq -r 'select(.retired_date==null) | .projects[]?' "$FOCUS_FILE" | sort -u \
+    | comm -23 - <(jq -r '.id' 5-projects/_data/projects.ndjson 2>/dev/null | sort -u))
+  if [ -n "$unknown_vehicle" ]; then
+    fail "focus.ndjson — vehicle project not in projects.ndjson: $(echo "$unknown_vehicle" | tr '\n' ',')"
+  else
+    ok "focus.ndjson — all vehicle project ids resolve"
   fi
 
   # Vehicle habit ids must resolve against config/habit_schema.yaml.
@@ -772,17 +825,17 @@ else
     ok "focus.ndjson — impact/urgency enums valid"
   fi
 
-  # pursuit cap. Parked is a deliberate stop and frees a slot; red means
-  # "not happening" and does NOT free one.
-  pcount=$(jq -c 'select(.tier=="pursuit" and .parked!=true and .retired_date==null)' "$FOCUS_FILE" | wc -l | tr -d ' ')
-  if [ "$pcount" -gt 6 ]; then
-    fail "focus.ndjson — $pcount active pursuits (max 6)"
+  # Slots: one live pursuit per slot, unless the slot has no limit (config/focus.yaml).
+  # Red means "not happening" and still holds its slot; parked and resting hold none.
+  if slots=$(python3 automations/scripts/focus_slots.py 2>&1); then
+    ok "focus.ndjson — no slot holds more than its limit"
+    no_slot=$(echo "$slots" | jq -r '.no_slot | join(", ")')
+    [ -n "$no_slot" ] && echo "  🟡 focus.ndjson — active pursuit with no slot (give it one with /pfc-focus): $no_slot"
   else
-    ok "focus.ndjson — $pcount active pursuits (≤6)"
+    fail "focus.ndjson — $(echo "$slots" | jq -r '.problems | join("; ")' 2>/dev/null || echo "$slots" | tail -1)"
   fi
-
-  parked_count=$(jq -c 'select(.retired_date==null and .parked==true)' "$FOCUS_FILE" | wc -l | tr -d ' ')
-  ok "focus.ndjson — $parked_count parked focuses (excluded from the pursuit cap)"
+  bad_rest=$(jq -r 'select(.retired_date==null and .rests_until!=null and .parked!=true) | .title' "$FOCUS_FILE")
+  [ -n "$bad_rest" ] && fail "focus.ndjson — rests_until on a focus that is not parked: $bad_rest" || ok "focus.ndjson — resting focuses are parked"
 
   # no future-dated created
   future_f=$(jq -rc --arg t "$TODAY_MT" 'select(.created > $t) | .id' "$FOCUS_FILE")
@@ -790,14 +843,18 @@ else
 fi
 
 # ── 15. review-ledger.ndjson schema ───────────────────────────────────────────
-echo "[15/18] review-ledger.ndjson schema"
+echo "[15/19] review-ledger.ndjson schema"
 LEDGER=data/review-ledger.ndjson
 if [ ! -s "$LEDGER" ]; then
   ok "review-ledger.ndjson (empty)"
 else
   bad=$(jq -c 'select(
       ((.id // "") == "") or ((.label // "") == "")
-      or ([.tier] | inside(["weekly","monthly","quarterly"]) | not)
+      or ([.tier] | inside(["weekly","monthly","quarterly","yearly"]) | not)
+      or ([.mode] | inside(["sample","full","agent"]) | not)
+      or (has("part_of") and (([.part_of] | inside(["weekly","monthly","quarterly","yearly"]) | not) or ((.part | type) != "number")))
+      or any((.seen, .missed, .failed_on); . != null and type != "array")
+      or (has("flag") and ((.flag | type) != "string" or (.flag | test("^$|\n|\\$"))))
       or ((.cadence_days // 0) <= 0)
       or ((.last_done // "") | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}$") | not)
     ) | .id' "$LEDGER")
@@ -809,7 +866,7 @@ else
 fi
 
 # ── 16. grounding.ndjson schema ───────────────────────────────────────────────
-echo "[16/18] grounding.ndjson schema"
+echo "[16/19] grounding.ndjson schema"
 GROUNDING=data/grounding.ndjson
 if [ ! -s "$GROUNDING" ]; then
   ok "grounding.ndjson (empty)"
@@ -827,7 +884,7 @@ else
 fi
 
 # ── 17. area-items.ndjson + area-checkins.ndjson (config/area_item_schema.yaml) ─
-echo "[17/18] area items and check-ins"
+echo "[17/19] area items and check-ins"
 ITEMS=2-areas/_data/area-items.ndjson
 CHECKINS=2-areas/_data/area-checkins.ndjson
 if [ ! -s "$ITEMS" ]; then
@@ -884,7 +941,7 @@ if [ -s "$CHECKINS" ]; then
 fi
 
 # ── 18. ai-news.ndjson ───────────────────────────────────────────────────────
-echo "[18/18] ai-news.ndjson schema"
+echo "[18/19] ai-news.ndjson schema"
 AINEWS=data/ai-news.ndjson
 if [ -s "$AINEWS" ]; then
   bad=$(jq -r 'select(
@@ -897,6 +954,35 @@ if [ -s "$AINEWS" ]; then
     || ok "ai-news.ndjson ($(wc -l <"$AINEWS" | tr -d ' ') records conform)"
 else
   ok "ai-news.ndjson (empty or absent)"
+fi
+
+# ── 19. recurring.ndjson (config/recurring_task_schema.yaml) ─────────────────
+echo "[19/19] recurring task rules"
+RECURRING=6-tasks/_data/recurring.ndjson
+if [ -s "$RECURRING" ]; then
+  bad=$(jq -r 'def day: type == "string" and test("^[0-9]{4}-[0-9]{2}-[0-9]{2}$");
+    select(
+      (.id // "" | test("^rec-[a-z0-9-]+$") | not)
+      or ((.active | type) != "boolean")
+      or ((.every | type) != "number") or (.every < 1) or (.every != (.every | floor))
+      or (.unit // "" | IN("day","week","month") | not)
+      or (.start | day | not) or (.created | day | not)
+      or (has("lead_days") and ((.lead_days | type) != "number" or .lead_days < 0))
+      or ((.task.description // "") == "")
+      or (.task.size // "" | IN("XS","S","M","L","XL") | not)
+      or (.task.location // "" | IN("Home","PC","Errand","Phone","Anywhere") | not)
+      or (.task.impact // "" | IN("high","medium","low") | not)
+      or (.task.urgency // "" | IN("high","medium","low") | not)
+      or (.task.agent_doable != null and (.task.agent_doable | IN("yes","partly","no") | not))
+    ) | .id // "(no id)"' "$RECURRING")
+  [ -n "$bad" ] && { while IFS= read -r id; do fail "recurring.ndjson — rule $id violates config/recurring_task_schema.yaml"; done <<< "$bad"; } \
+    || ok "recurring.ndjson ($(wc -l <"$RECURRING" | tr -d ' ') rules conform)"
+  dup=$(jq -r '.id' "$RECURRING" | sort | uniq -d)
+  [ -n "$dup" ] && fail "recurring.ndjson — duplicate id(s): $dup" || ok "recurring.ndjson — ids unique"
+  bad_area=$(jq -r '.task.area // empty' "$RECURRING" | sort -u | while read -r a; do [ -d "2-areas/$a" ] || echo "$a"; done)
+  [ -n "$bad_area" ] && fail "recurring.ndjson — area not in 2-areas/: $(echo "$bad_area" | tr '\n' ',')" || ok "recurring.ndjson — all areas resolve"
+else
+  ok "recurring.ndjson (empty or absent)"
 fi
 
 echo

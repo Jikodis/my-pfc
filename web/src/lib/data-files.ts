@@ -5,7 +5,7 @@
  * when a data file is in neither list, so a new file has to be placed on purpose.
  */
 
-/** Read by `automations/scripts/home_data.py` (or the task and day readers in `repo.ts`) for `/`, `/tasks` or `/review`. */
+/** Read by `automations/scripts/home_data.py` (or the task and day readers in `repo.ts`) for `/`, `/tasks`, `/work`, `/projects` or `/review`. */
 export const HOME_DATA = [
   '2-areas/_data/household-status.ndjson',
   '2-areas/_data/life-wheel.ndjson',
@@ -25,10 +25,14 @@ export const HOME_DATA = [
 /** Not on any page. Findings, hypotheses and insights are agent-only. */
 export const AGENT_ONLY_DATA = [
   '3-visions/_data/vision-brainstorm.ndjson',
+  '6-tasks/_data/recurring.ndjson',
   'data/ai-news.ndjson',
   'data/findings.ndjson',
   'data/hypotheses.ndjson',
   'data/insights.ndjson',
+  'data/what-works.ndjson',
+  'data/focus-checkins.ndjson',
+  'data/not-moving.json',
   'data/revive-events.ndjson',
   'data/supplements.ndjson',
 ]

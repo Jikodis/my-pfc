@@ -13,9 +13,8 @@ def _home(**over):
     base = {
         "date": "2025-11-10",
         "rate_target": {"date": "2025-11-09", "unrated": True},
-        "picks": {"critical": [{"id": "t1", "title": "Call the dentist", "done": True},
-                               {"id": "t2", "title": "Draft the intro", "done": False}],
-                  "bonus": {"id": "t3", "title": "Fix the gate", "done": False}},
+        "menu": {"on_it": [{"id": "t1", "title": "Call the dentist"}],
+                 "ranked": [{"id": "t2", "title": "Draft the intro"}, {"id": "t3", "title": "Fix the gate"}], "back": []},
         "pulse": {"verdict_mark": "RED", "verdict": "Depleted — recover first.", "levers": []},
         "focus": [{"focus_id": "f1", "title": "Walking", "status": "red", "parked": False},
                   {"focus_id": "f2", "title": "Chess", "status": "red", "parked": True},
@@ -24,8 +23,8 @@ def _home(**over):
         "areas": {"rows": [{"key": "health", "label": "Health", "light": "red"},
                            {"key": "career", "label": "Career", "light": "green"}]},
         "household": {"rows": [{"key": "kitchen", "label": "Kitchen", "light": "red"}]},
-        "trends": [{"name": "Picks done", "light": "red", "why": "x"}, {"name": "Mood", "light": "green", "why": "y"}],
-        "reviews_due": 3,
+        "trends": [{"name": "Done from the menu", "light": "red", "why": "x"}, {"name": "Mood", "light": "green", "why": "y"}],
+        "review": None,
         "week": [{"date": "2025-11-10", "events": [
             {"start": None, "title": "Holiday"},
             {"start": "2025-11-10T07:00:00-07:00", "title": "Pick up groceries"},
@@ -55,11 +54,11 @@ def test_the_brief_lines():
     lines = _brief().body.splitlines()
     assert lines == [
         "Rating: Sun Nov 9 not rated yet (rating card in 🦸 Body first)",
-        "2+1 today, 1 of 3 done: Call the dentist (done); Draft the intro (not done); bonus Fix the gate (not done)",
+        "Menu today: Draft the intro · Fix the gate; on it: Call the dentist",
         "Habits today: 1 of 2 done (not ticked yet: reading) · past 7 days: Walk 20+ min 1/3, reading 2/7",
         "Pulse: 🔴 Depleted — recover first.",
-        "Red: Walking (focus); Late project (project); Health (area); Kitchen (room); Picks done (trend)",
-        "Reviews due: 3",
+        "Red: Walking (focus); Late project (project); Health (area); Kitchen (room); Done from the menu (trend)",
+        "Review now: none",
         "Focuses: 🔴 Walking (focus); 🟢 Presence (focus)",
         "Next today: 4:45 PM Pottery class",
         "Needs you: Check the probe (overdue since Wed Jul 23); Reply to the landlord (priority AA email)",
@@ -73,35 +72,26 @@ def test_a_rated_day_says_its_rating():
     assert body.splitlines()[0] == "Rating: Sun Nov 9 rated 4/5"
 
 
-def test_no_picks_no_red_nothing_left_today_and_no_sync_yet():
-    home = _home(picks=None, focus=[], projects={"active": [], "other": []}, areas={"rows": []},
+def test_empty_menu_no_red_nothing_left_today_and_no_sync_yet():
+    home = _home(menu={"on_it": [], "ranked": [], "back": []}, focus=[], projects={"active": [], "other": []}, areas={"rows": []},
                  household={"rows": []}, trends=[], needs_you=[],
                  week=[{"date": "2025-11-10", "events": [{"start": "2025-11-10T07:00:00-07:00", "title": "Gone"}]}])
     lines = _brief(home, last_sync=None).body.splitlines()
-    assert "2+1 today: none set" in lines
+    assert "Menu today: nothing to pick; on it: nothing chosen yet" in lines
     assert "Red: none" in lines
     assert "Next today: nothing else on the calendar" in lines
     assert "Needs you: nothing" in lines
     assert "Last Trello sync: not recorded on this machine" in lines
 
 
-def test_the_brief_names_the_one_review_up_now():
-    review = {"id": "focus-accuracy", "label": "Current Focus accuracy", "tier": "weekly", "overdue_days": 12,
-              "due_count": 3, "sections": [
-                  {"kind": "choices", "title": "Focuses", "options": ["Right", "Wrong"], "rows": [{"title": "Walking"}]}]}
-    lines = trello_home.render_brief(_home(), HABITS, [], NOW, None, review=review).body.splitlines()
-    assert "Review now: Current Focus accuracy (weekly, 12 days overdue; 3 due, done one at a time)" in lines
-    assert "First step: Focuses: Walking (Right / Wrong)" in lines
-    assert not any(line.startswith("Reviews due") for line in lines)
-
-
-def test_no_review_due_says_so():
-    lines = _brief(_home(reviews_due=0)).body.splitlines()
-    assert "Review now: none due" in lines
-
-
-def test_current_review_is_fail_safe():
-    assert trello_home.current_review({}) is None
+def test_the_brief_shows_the_one_review_as_its_rows():
+    review = {"id": "not-moving", "label": "Weekly review: One thing that is not moving", "tier": "weekly", "big": "weekly",
+              "sections": [{"kind": "choices", "title": "Not moving", "options": ["Try it", "Not now"], "rows": [{"title": "Walking"}]},
+                           {"kind": "prompt", "question": "Anything else?"}]}
+    lines = _brief(_home(review=review)).body.splitlines()
+    assert "Review now: Weekly review: One thing that is not moving" in lines
+    assert "Review rows: Walking (Try it / Not now); Anything else?" in lines
+    assert not any("overdue" in line for line in lines if line.startswith("Review"))
 
 
 def test_red_items_cap_at_five_with_a_count_of_the_rest():
@@ -109,22 +99,6 @@ def test_red_items_cap_at_five_with_a_count_of_the_rest():
     red = next(line for line in _brief(home).body.splitlines() if line.startswith("Red"))
     assert red.endswith("· and 3 more")
     assert red.count(";") == 4
-
-
-def test_a_prompt_review_names_its_question_and_never_done_says_so():
-    review = {"label": "Insights", "tier": "monthly", "overdue_days": None, "due_count": 1,
-              "sections": [{"kind": "prompt", "question": "What surprised you?"}]}
-    lines = trello_home.render_brief(_home(), HABITS, [], NOW, None, review=review).body.splitlines()
-    assert "Review now: Insights (monthly, never done; 1 due, done one at a time)" in lines
-    assert "First step: What surprised you?" in lines
-
-
-def test_the_most_overdue_review_of_each_kind():
-    overdue = [(None, {"label": "Never", "tier": "monthly"}), (40, {"label": "Old weekly", "tier": "weekly"}),
-               (9, {"label": "New weekly", "tier": "weekly"}), (3, {"label": "Re-pick", "tier": "quarterly"})]
-    lines = trello_home.render_brief(_home(), HABITS, [], NOW, None, overdue=overdue).body.splitlines()
-    assert ("Most overdue by kind: weekly Old weekly (40 days overdue); monthly Never (never done); "
-            "quarterly Re-pick (3 days overdue)") in lines
 
 
 def test_focuses_worst_first_with_their_quarter_tag():
@@ -148,5 +122,5 @@ def test_feature_use_skips_on_demand_features():
 
 
 def test_the_fail_safe_helpers():
-    assert trello_home.due_reviews({}) == [] and trello_home.feature_scorecard({}) == []
+    assert trello_home.feature_scorecard({}) == []
     assert trello_home.quarter_of("2025-11-16") == "2025-Q4" and trello_home.quarter_of("2025-01-02") == "2025-Q1"

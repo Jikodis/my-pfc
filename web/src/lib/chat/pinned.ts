@@ -4,6 +4,6 @@
  * Its own file so `pfc-repo-maintenance` can read the names and fail when one is
  * renamed, and so a test can check each is installed. The daily summary is pinned
  * first; the daily spine itself is the home page, not a skill. `pfc-review`
- * is last, for catching up on every due rolling review at once.
+ * is last, for the one review up now.
  */
 export const PINNED: readonly string[] = ['pfc-daily-summary', 'pfc-pick-tasks', 'pfc-add-task', 'pfc-stuck', 'pfc-review']

@@ -1,4 +1,6 @@
-> Generated from modular-pfc commit `3b13d2d` on 2026-11-17.
+> Generated from modular-pfc commit `911e48c0` on 2026-12-30.
+>
+> Not brought over yet: the open-day battle plan page, the area notes and the longer agent notes on the reMarkable; AI News weekly picks, weekly written posts and podcast listening sync.
 
 # PFC — Personal Productivity System
 
@@ -19,7 +21,7 @@ Examples of things you can ask your agent to do:
 - "Edit `pfc-evening-checkin` to also ask about water intake."
 - "Add a new skill that pulls weather and tells me if it's a good outdoor-walking day."
 - "Delete the `legal` area — I don't track regulatory work."
-- "Change the daily-focus model from 2+1 to 3+0 — I don't want the bonus slot."
+- "Make the daily task menu three rows instead of five, and drop the back-burner rows."
 - "Add a new field `caffeine_mg` to the day-tracker schema and prompt me for it during evening-checkin."
 
 The system is built to be modified, not just consumed. When something doesn't fit your life, **change it.** Don't work around it. Run `/pfc-onboarding meta/system-is-editable` for the longer pitch.
@@ -47,11 +49,11 @@ Everything past Tier 1 is optional. Each row works on its own, except where a ro
 | 2: Connectors (optional) | Google Calendar + Gmail integration | 15 min | [`docs/install/connectors.md`](docs/install/connectors.md) |
 | 2: Trello dashboard (optional, recommended) | Visual phone-glance view + mobile capture widget | 20 min | [`docs/install/trello.md`](docs/install/trello.md) |
 | 2: Web UI (optional) | A local home page at `http://127.0.0.1:4323` with buttons for the daily loop and a Claude Code chat panel | See doc | [`docs/install/web-ui.md`](docs/install/web-ui.md) |
-| 2: Daily sync (optional) | A Mac launch agent that pulls Trello ticks, labeled emails and the calendar into the repo each morning | See doc | [`docs/install/daily-sync.md`](docs/install/daily-sync.md) |
+| 2: Daily sync (optional) | A Mac launch agent that pulls Trello ticks, starred emails and the calendar into the repo each morning | See doc | [`docs/install/daily-sync.md`](docs/install/daily-sync.md) |
 | 3: VPS (optional) | 24/7 background automation | 30 min | [`docs/install/vps.md`](docs/install/vps.md) |
 | 3: Remote access (optional) | Drive the VPS from your phone (Termius + tmux + Claude Code Remote Control) | 20 min | [`docs/install/remote-access.md`](docs/install/remote-access.md) |
-| 3: TRMNL e-ink screen (optional) | An ambient wall screen showing today's 2+1, habits, focuses and more; the polling endpoint runs on the VPS | See doc | [`docs/install/trmnl-endpoint.md`](docs/install/trmnl-endpoint.md), [`docs/trmnl-plugins.md`](docs/trmnl-plugins.md) |
-| 3: reMarkable pages (optional) | The home page, the due review and the task list as pages on a reMarkable tablet that you write on; a server timer reads the ink | See doc | [`docs/remarkable.md`](docs/remarkable.md) |
+| 3: TRMNL e-ink screen (optional) | An ambient wall screen showing today's task menu, habits, focuses and more; the polling endpoint runs on the VPS | See doc | [`docs/install/trmnl-endpoint.md`](docs/install/trmnl-endpoint.md), [`docs/trmnl-plugins.md`](docs/trmnl-plugins.md) |
+| 3: reMarkable pages (optional) | The home page, the review and the task pages as pages on a reMarkable tablet that you write on; a server timer reads the ink | See doc | [`docs/remarkable.md`](docs/remarkable.md) |
 | 3: AI News (optional) | Posts from the AI blogs you follow, filtered by your criteria, as reMarkable EPUBs and a private podcast feed | See doc | [`docs/ai-news.md`](docs/ai-news.md) |
 
 Trello is highly recommended for the visualization benefit: externalizing the system into a glanceable visual layer is especially valuable for the target audience. Power-Ups are free.
@@ -80,8 +82,8 @@ The system follows a **VAVFPTH** model: Values → Areas → Visions → Focus �
 | `2-areas/` | Areas of life (career, health, finances, relationships, etc.), each with an area statement and optional area items that light it green, yellow or red |
 | `3-visions/` | Long-term direction tied to an area (no deadlines) |
 | `4-focus/` | Current Focus — the capped, traffic-lit set of what you're on this quarter |
-| `5-projects/` | Short-term projects (1-3 months; backstop of 12 active) |
-| `6-tasks/` | Tasks, daily focus picks, event log |
+| `5-projects/` | Short-term projects (1-3 months; at most 4 active) |
+| `6-tasks/` | Tasks, the daily task menu, event log |
 | `7-habits/` | Daily + monthly habit tracking |
 | `data/` | Day tracking, insights, hypotheses, findings, supplements, Front-of-Mind anchors, the rolling-review ledger, the AI News log |
 | `config/` | Schemas + integration config |

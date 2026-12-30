@@ -5,7 +5,7 @@ description: Process completed cards in Trello dashboard and sync to repo. Use w
 
 # Sync Trello Completions
 
-Detects cards marked complete (`dueComplete: true`) in the dashboard's interactive lists, applies the corresponding repo update, archives task cards (or cycles habit cards on next render). It also saves the day rated on the rating card in `🦸 Body first` once each of its Energy, Mood and Focus lists has exactly one tick (`days_rated` in the counters), drops a pick from today's 2+1 when its `✅ The 2+1` card was archived in a Trello client (`picks_dropped`), and sets today's 2+1 from the home page's suggester when none is set before 6 PM (`picks_auto_set`). Those three commit and push their own file. See `docs/trello-dashboard.md`.
+Detects cards marked complete (`dueComplete: true`) in the dashboard's interactive lists, applies the corresponding repo update, archives task cards (or cycles habit cards on next render). It also saves the day rated on the rating card in `🦸 Body first` once each of its Energy, Mood and Focus lists has exactly one tick (`days_rated` in the counters), and skips a task for the day when its `🍽️ Pick from these` card was archived in a Trello client (`menu_skipped`). Those two commit and push their own file. See `docs/trello-dashboard.md`.
 
 ## When this skill triggers
 
@@ -72,4 +72,4 @@ Verify `TRELLO_DASHBOARD_BOARD_ID` is set in `.env`. If unset, this skill is a n
 ## Out of scope
 
 - Manual intervention on stuck cards (use `/pfc-render-trello --reset-list` if needed)
-- Card create from Trello side (one-way: dashboard write-back is only for completion state, the rating card's ticks, and an archived 2+1 card)
+- Card create from Trello side (one-way: dashboard write-back is only for completion state, the rating card's ticks, and an archived menu card)

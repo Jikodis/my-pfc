@@ -107,15 +107,13 @@ def test_welcome_back_when_rating_and_picks_both_older_than_yesterday(tmp_repo):
     assert build_home({}, datetime(2025, 11, 2, 9, 0))["welcome_back"] is True
 
 
-def test_a_skip_only_record_is_not_a_pick_day(tmp_repo):
+def test_a_menu_nothing_was_chosen_from_is_not_a_working_day(tmp_repo):
     _write(tmp_repo, "data/day-tracking.ndjson", _nd([{"date": "2025-09-05", "rating": 4, "health": {}}]))
     _write(tmp_repo, "6-tasks/_data/daily-focus.ndjson", _nd([
         {"date": "2025-10-19", "critical": ["task-a"]},
-        {"date": "2025-11-02", "critical": [], "bonus": None, "completed": [], "bonus_completed": False,
-         "skipped": ["task-b"]}]))
+        {"date": "2025-11-02", "menu": ["task-b"], "back": [], "chosen": [], "skipped": ["task-b"]}]))
     home = build_home({}, datetime(2025, 11, 2, 9, 0))
     assert home["welcome_back"] is True
-    assert home["picks"] is None
 
 
 def test_no_welcome_back_when_recent_rating(tmp_repo):
@@ -175,9 +173,10 @@ def test_focus_sorted_red_first(tmp_repo):
 
 
 def test_needs_you_caps_at_two_and_orders_deadline_email_focus(tmp_repo):
+    # An agent can finish both, so neither is a menu row and both count toward the cap.
     _put_tasks(tmp_repo, [
-        _task("task-email", source_email_thread_id="t1", priority="AA"),
-        _task("task-dl", deadline="2025-11-03"),
+        _task("task-email", source_email_thread_id="t1", priority="AA", agent_doable="yes"),
+        _task("task-dl", deadline="2025-11-03", agent_doable="yes"),
     ])
     with patch.object(home_data, "status_rows", return_value=[_frow("r", "R", "red", 2)]):
         home = build_home({}, NOW)
@@ -189,7 +188,7 @@ def test_needs_you_focus_when_nothing_else(tmp_repo):
     with patch.object(home_data, "status_rows", return_value=[_frow("r", "R", "red", 2)]):
         home = build_home({}, NOW)
     assert home["needs_you"] == [{"kind": "focus", "id": "r", "title": "R", "why": "red for 2 weeks", "date": None,
-                                  "in_picks": None}]
+                                  "on_menu": False}]
 
 
 def test_needs_you_deadline_publishes_the_date_for_the_page_to_format(tmp_repo, no_focus):
@@ -208,54 +207,59 @@ def test_deferred_tasks_are_never_offered(tmp_repo, no_focus):
         _task("task-bot", agent_doable="yes"),
     ])
     home = build_home({}, NOW)
-    assert [t["id"] for t in home["suggested"]] == ["task-live"]
+    assert [t["id"] for t in home["menu"]["ranked"]] == ["task-live"]
     assert [t["id"] for t in home["handoffs"]] == ["task-bot"]
     assert home["needs_you"] == []
 
 
-def test_due_review_hidden_when_something_needs_you(tmp_repo):
+def test_the_one_review_is_shown_as_its_form_beside_what_needs_you(tmp_repo, no_focus):
+    _write(tmp_repo, "data/insights.ndjson", _nd([{"id": "ins-1", "status": "active", "insight": "Walks help"}]))
     _write(tmp_repo, "data/review-ledger.ndjson", _nd([
-        {"id": "habit-rate", "label": "Habit rates", "tier": "weekly", "cadence_days": 7, "last_done": "2025-01-02"}]))
-    _put_tasks(tmp_repo, [_task("task-dl", deadline="2025-11-02")])
-    with patch.object(home_data, "status_rows", return_value=[]):
-        assert build_home({}, NOW)["due_review"] is None
+        {"id": "insights-review", "label": "Insights", "tier": "monthly", "cadence_days": 30, "mode": "sample",
+         "last_done": "2000-01-01"}]))
+    review = build_home({}, NOW)["review"]
+    assert review["id"] == "insights-review" and [r["title"] for r in review["sections"][0]["rows"]] == ["Walks help"]
 
 
-def test_due_review_most_overdue_with_skill(tmp_repo, no_focus):
-    _write(tmp_repo, "data/review-ledger.ndjson", _nd([
-        {"id": "habit-rate", "label": "Habit rates", "tier": "weekly", "cadence_days": 7, "last_done": "2025-10-21"},
-        {"id": "usage-audit", "label": "Usage audit", "tier": "monthly", "cadence_days": 30, "last_done": "2025-08-02"},
-        {"id": "life-wheel", "label": "Life wheel", "tier": "monthly", "cadence_days": 30, "last_done": "2025-10-31"},
-    ]))
-    assert build_home({}, NOW)["due_review"] == {
-        "id": "usage-audit", "label": "Usage audit", "skill": home_data.REVIEW_SKILLS["usage-audit"]}
-
-
-def test_reviews_due_counts_every_due_review_even_when_something_needs_you(tmp_repo, no_focus):
-    _write(tmp_repo, "data/review-ledger.ndjson", _nd([
-        {"id": "habit-rate", "label": "Habit rates", "cadence_days": 7, "last_done": "2025-10-21"},
-        {"id": "usage-audit", "label": "Usage audit", "cadence_days": 30, "last_done": None},
-        {"id": "life-wheel", "label": "Life wheel", "cadence_days": 30, "last_done": "2025-10-31"},
-    ]))
-    _put_tasks(tmp_repo, [_task("task-due", deadline="2025-11-02")])
-    home = build_home({}, NOW)
-    assert home["due_review"] is None and home["reviews_due"] == 2
-
-
-def test_review_skills_cover_the_ledger_ids():
-    assert "usage-audit" in home_data.REVIEW_SKILLS and len(home_data.REVIEW_SKILLS) == 21
-
-
-def test_suggested_excludes_agent_doable_and_blocked(tmp_repo, no_focus):
+def test_menu_excludes_agent_doable_and_blocked(tmp_repo, no_focus):
     _put_tasks(tmp_repo, [
         _task("task-20251002-001", agent_doable="yes"),
         _task("task-20251002-002", depends_on=["task-20251002-003"]),
         _task("task-20251002-003"),
     ])
-    ids = [t["id"] for t in build_home({}, NOW)["suggested"]]
+    ids = [t["id"] for t in build_home({}, NOW)["menu"]["ranked"]]
     assert "task-20251002-001" not in ids
     assert "task-20251002-002" not in ids
     assert ids == ["task-20251002-003"]
+
+
+def test_project_and_work_tasks_have_their_own_pages(tmp_repo, no_focus):
+    _write(tmp_repo, "5-projects/_data/projects.ndjson", _nd([
+        {"id": "proj-20251001-001", "name": "Course", "status": "active", "active": True, "area": "learning",
+         "total_parts": 4, "completed_parts": 1, "created": "2025-10-01"},
+        {"id": "proj-20251001-002", "name": "Old", "status": "done", "active": False, "area": "learning",
+         "total_parts": 1, "completed_parts": 1, "created": "2025-10-01"}]))
+    _put_tasks(tmp_repo, [
+        _task("task-20251002-001", project="proj-20251001-001"),
+        _task("task-20251002-002", project="proj-20251001-002"),
+        _task("task-20251002-003", work=True, deadline="2025-11-02"),
+        _task("task-20251002-004", work=True, agent_doable="yes"),
+        _task("task-20251002-005", work=True, project="proj-20251001-001"),
+        _task("task-20251002-006"),
+    ])
+    home = build_home({}, NOW)
+    assert {t["id"] for t in home["menu"]["ranked"]} == {"task-20251002-002", "task-20251002-006"}
+    assert home["project_of"] == {"task-20251002-001": "proj-20251001-001", "task-20251002-005": "proj-20251001-001"}
+    assert home["work_ids"] == ["task-20251002-003", "task-20251002-004"]
+    assert not home["handoffs"] and not [n for n in home["needs_you"] if n["id"] == "task-20251002-003"]
+    assert [(p["id"], p["project"], p["critical"]) for p in home["project_steps"]] == [
+        ("task-20251002-001", "Course", False)]
+
+
+def test_week_fetched_at_reads_the_cache_stamp(tmp_repo):
+    assert home_data.week_fetched_at() is None
+    _write(tmp_repo, "data/calendar-cache.json", '{"fetched_at": "2025-11-02T05:01:09-07:00", "events": []}')
+    assert home_data.week_fetched_at() == "2025-11-02T05:01:09"
 
 
 def _healthy_day(root):
@@ -266,7 +270,7 @@ def _healthy_day(root):
            _nd([{"habit_id": "morning-walk", "date": "2025-11-02", "completed": True}]))
 
 
-def test_suggested_order(tmp_repo, no_focus):
+def test_menu_order(tmp_repo, no_focus):
     _healthy_day(tmp_repo)
     _put_tasks(tmp_repo, [
         _task("task-c", impact="A", urgency="B", created="2025-09-02"),
@@ -274,37 +278,32 @@ def test_suggested_order(tmp_repo, no_focus):
         _task("task-a", impact="A", urgency="A", deadline="2025-12-02"),
         _task("task-d", impact="C", urgency="C"),
     ])
-    assert [t["id"] for t in build_home({}, NOW)["suggested"]] == ["task-a", "task-b", "task-c"]
+    assert [t["id"] for t in build_home({}, NOW)["menu"]["ranked"]] == ["task-a", "task-b", "task-c", "task-d"]
 
 
 def test_priority_field_outranks_impact_urgency(tmp_repo, no_focus):
     _put_tasks(tmp_repo, [_task("task-x", impact="C", urgency="C", priority="AA"),
                           _task("task-y", impact="A", urgency="B")])
-    assert [t["id"] for t in build_home({}, NOW)["suggested"]][0] == "task-x"
+    assert [t["id"] for t in build_home({}, NOW)["menu"]["ranked"]][0] == "task-x"
 
 
 def test_word_impacts_rank_like_letters(tmp_repo, no_focus):
     _healthy_day(tmp_repo)
     _put_tasks(tmp_repo, [_task("task-lo", impact="low", urgency="low"),
                           _task("task-hi", impact="high", urgency="high")])
-    assert [t["id"] for t in build_home({}, NOW)["suggested"]] == ["task-hi", "task-lo"]
+    assert [t["id"] for t in build_home({}, NOW)["menu"]["ranked"]] == ["task-hi", "task-lo"]
 
 
-def test_no_eligible_tasks_gives_empty_suggested(tmp_repo, no_focus):
+def test_no_eligible_tasks_gives_an_empty_menu(tmp_repo, no_focus):
     _put_tasks(tmp_repo, [_task("task-1", agent_doable="yes")])
     home = build_home({}, NOW)
-    assert home["suggested"] == []
+    assert home["menu"]["ranked"] == []
     assert [h["id"] for h in home["handoffs"]] == ["task-1"]
 
 
 def test_handoffs_cap_at_three(tmp_repo, no_focus):
     _put_tasks(tmp_repo, [_task(f"task-{i}", agent_doable="yes") for i in range(5)])
     assert len(build_home({}, NOW)["handoffs"]) == 3
-
-
-def test_pick_date_is_tomorrow_in_evening(tmp_repo):
-    assert build_home({}, datetime(2025, 11, 2, 19, 0))["pick_date"] == "2025-11-03"
-    assert build_home({}, NOW)["pick_date"] == "2025-11-02"
 
 
 def _chain_repo(root):
@@ -315,47 +314,72 @@ def _chain_repo(root):
         {"id": "f-ai", "tier": "pursuit", "title": "Data analysis course", "impact": "high", "urgency": "high",
          "link": {"type": "vision", "ref": "become-data-analyst"}, "habits": ["practice-guitar"],
          "retired_date": None, "parked": False}]))
-    _write(root, "6-tasks/_data/daily-focus.ndjson", _nd([
-        {"date": "2025-11-03", "critical": ["task-ai", "task-orphan"], "bonus": "task-ai"}]))
     _put_tasks(root, [_task("task-ai", project="proj-1"), _task("task-orphan", project="none")])
 
 
 def test_why_chain_from_task_to_value(tmp_repo):
     _chain_repo(tmp_repo)
-    picks = build_home({}, datetime(2025, 11, 2, 19, 0))["tomorrow_picks"]
-    assert picks["critical"][0]["why"] == ["Data analysis course", "Become a data analyst", "Growth"]
-    assert picks["critical"][1]["why"] == []   # no project: the chain stops, nothing invented
-    assert picks["bonus"]["id"] == "task-ai"
+    _put_menu(tmp_repo, _stored("2025-11-02", [], chosen=["task-ai", "task-orphan"]))
+    why = {r["id"]: r["why"] for r in build_home({}, NOW)["menu"]["on_it"]}
+    assert why["task-ai"] == ["Data analysis course", "Become a data analyst", "Growth"]
+    assert why["task-orphan"] == []   # no project: the chain stops, nothing invented
 
 
-def test_picks_none_without_a_record(tmp_repo):
-    assert build_home({}, NOW)["picks"] is None
+def _stored(day, menu, back=(), chosen=(), skipped=()):
+    return {"date": day, "menu": list(menu), "back": list(back), "chosen": list(chosen), "skipped": list(skipped)}
 
 
-def test_evening_keeps_todays_picks_and_adds_tomorrows(tmp_repo):
-    _write(tmp_repo, "6-tasks/_data/daily-focus.ndjson", _nd([
-        {"date": "2025-11-02", "critical": ["task-a"], "bonus": None, "completed": []},
-        {"date": "2025-11-03", "critical": ["task-b"], "bonus": None}]))
+def _put_menu(root, *records):
+    _write(root, "6-tasks/_data/daily-focus.ndjson", _nd(records))
+
+
+def _ids(menu, part):
+    return [r["id"] for r in menu[part]]
+
+
+def test_a_stored_menu_is_shown_as_saved_whatever_the_rank_is_now(tmp_repo, no_focus):
+    _put_tasks(tmp_repo, [_task("task-a", impact="C"), _task("task-b", impact="A"), _task("task-c")])
+    _put_menu(tmp_repo, _stored("2025-11-02", ["task-a"], ["task-c"]))
+    menu = build_home({}, NOW)["menu"]
+    assert (menu["date"], menu["stored"]) == ("2025-11-02", True)
+    assert _ids(menu, "ranked") == ["task-a"] and _ids(menu, "back") == ["task-c"]
+
+
+def test_a_menu_that_is_not_stored_is_built_and_marked_so(tmp_repo, no_focus):
+    _put_tasks(tmp_repo, [_task(f"task-{n}", size="XS" if n == 0 else "L") for n in range(9)])
+    menu = build_home({}, NOW)["menu"]
+    assert menu["stored"] is False and len(menu["ranked"]) == 5 and len(menu["back"]) == 3
+    assert [r["quick"] for r in menu["ranked"] if r["id"] == "task-0"] == [True]
+    assert {r["label"] for r in menu["back"]} == {"never shown before"}
+
+
+def test_chosen_skipped_closed_and_agent_tasks_leave_the_rows(tmp_repo, no_focus):
+    _put_tasks(tmp_repo, [_task("task-on"), _task("task-skip"), _task("task-done", status="done"),
+                          _task("task-bot", agent_doable="yes"), _task("task-left")])
+    _put_menu(tmp_repo, _stored("2025-11-02", ["task-on", "task-skip", "task-done", "task-bot", "task-left"],
+                                chosen=["task-on"], skipped=["task-skip"]))
+    menu = build_home({}, NOW)["menu"]
+    assert _ids(menu, "on_it") == ["task-on"] and _ids(menu, "ranked") == ["task-left"]
+
+
+def test_an_unfinished_choice_carries_to_the_next_day(tmp_repo, no_focus):
     _put_tasks(tmp_repo, [_task("task-a"), _task("task-b")])
+    _put_menu(tmp_repo, _stored("2025-11-01", ["task-a"], chosen=["task-a"]))
+    menu = build_home({}, NOW)["menu"]
+    assert [(r["id"], r["from_yesterday"]) for r in menu["on_it"]] == [("task-a", True)]
+    assert _ids(menu, "ranked") == ["task-b"]
+
+
+def test_tomorrows_menu_shows_from_the_evening_only(tmp_repo, no_focus):
+    _put_tasks(tmp_repo, [_task("task-a"), _task("task-b")])
+    _put_menu(tmp_repo, _stored("2025-11-02", ["task-a", "task-b"], chosen=["task-a"], skipped=["task-b"]))
+    assert build_home({}, NOW)["tomorrow_menu"] is None
     evening = build_home({}, datetime(2025, 11, 2, 19, 0))
-    assert [p["id"] for p in evening["picks"]["critical"]] == ["task-a"]
-    assert [p["id"] for p in evening["tomorrow_picks"]["critical"]] == ["task-b"]
-    morning = build_home({}, NOW)
-    assert [p["id"] for p in morning["picks"]["critical"]] == ["task-a"]
-    assert morning["tomorrow_picks"] is None
-
-
-def test_evening_tomorrow_picks_none_without_a_record(tmp_repo):
-    assert build_home({}, datetime(2025, 11, 2, 19, 0))["tomorrow_picks"] is None
-
-
-def test_a_broken_night_with_no_row_still_suggests_a_full_2_plus_1(tmp_repo, no_focus):
-    # The home page always offers a full 2+1, even after a broken night.
-    _put_tasks(tmp_repo, [_task("task-a"), _task("task-b"), _task("task-c"), _task("task-d")])
-    home = build_home({}, NOW)
-    assert home["body"]["broken_night"] is True
-    assert len(home["suggested"]) == 3
-    assert "single_pick" not in home
+    assert _ids(evening["menu"], "on_it") == ["task-a"]
+    tomorrow = evening["tomorrow_menu"]
+    # Today's unfinished choice carries over; a skip was for today only.
+    assert tomorrow["date"] == "2025-11-03" and _ids(tomorrow, "on_it") == ["task-a"]
+    assert _ids(tomorrow, "ranked") == ["task-b"]
 
 
 def test_offer_open_day_only_fri_sat_evening(tmp_repo):
@@ -364,42 +388,12 @@ def test_offer_open_day_only_fri_sat_evening(tmp_repo):
     assert build_home({}, datetime(2025, 10, 31, 9, 0))["offer_open_day"] is False   # Friday morning
 
 
-def test_agent_doable_picks_are_dropped(tmp_repo):
-    _write(tmp_repo, "6-tasks/_data/daily-focus.ndjson", _nd([
-        {"date": "2025-11-02", "critical": ["task-bot", "task-me"], "bonus": "task-bot2"}]))
-    _put_tasks(tmp_repo, [_task("task-bot", agent_doable="yes"), _task("task-me"),
-                          _task("task-bot2", agent_doable="yes")])
-    picks = build_home({}, NOW)["picks"]
-    assert [p["id"] for p in picks["critical"]] == ["task-me"]
-    assert picks["bonus"] is None
-
-
 def test_why_falls_back_to_area_title_without_project(tmp_repo):
     _write(tmp_repo, "2-areas/career/statement.md", "# Career — Area Statement\n\ntext\n")
-    _write(tmp_repo, "6-tasks/_data/daily-focus.ndjson", _nd([
-        {"date": "2025-11-02", "critical": ["task-a", "task-b", "task-c"], "bonus": None}]))
     _put_tasks(tmp_repo, [_task("task-a", area="career"), _task("task-b", area="side-projects"),
                           _task("task-c")])
-    why = [p["why"] for p in build_home({}, NOW)["picks"]["critical"]]
-    assert why == [["Career"], ["Side Projects"], []]
-
-
-def test_picks_carry_their_done_state(tmp_repo):
-    _write(tmp_repo, "6-tasks/_data/daily-focus.ndjson", _nd([
-        {"date": "2025-11-02", "critical": ["task-a", "task-b"], "bonus": "task-c",
-         "completed": ["task-a"], "bonus_completed": True}]))
-    _put_tasks(tmp_repo, [_task("task-a"), _task("task-b"), _task("task-c")])
-    picks = build_home({}, NOW)["picks"]
-    assert [p["done"] for p in picks["critical"]] == [True, False]
-    assert picks["bonus"]["done"] is True
-
-
-def test_pick_done_state_defaults_to_not_done(tmp_repo):
-    _write(tmp_repo, "6-tasks/_data/daily-focus.ndjson", _nd([
-        {"date": "2025-11-02", "critical": ["task-a"], "bonus": "task-c"}]))
-    _put_tasks(tmp_repo, [_task("task-a"), _task("task-c")])
-    picks = build_home({}, NOW)["picks"]
-    assert picks["critical"][0]["done"] is False and picks["bonus"]["done"] is False
+    why = {r["id"]: r["why"] for r in build_home({}, NOW)["menu"]["ranked"]}
+    assert why == {"task-a": ["Career"], "task-b": ["Side Projects"], "task-c": []}
 
 
 def _rate(hid, cadence="daily"):
@@ -426,8 +420,8 @@ def test_habits_are_every_active_daily_and_monthly_habit(tmp_repo):
     habits = {h["id"]: h for h in home["habits"]}
     assert set(habits) == {"practice-guitar", "morning-walk", "social-time"}
     assert habits["practice-guitar"] == {"id": "practice-guitar", "title": "Practice guitar", "description": "Play the guitar",
-                                        "auto_derived": False, "cadence": "daily", "logged_today": False,
-                                        "logged_yesterday": True, "title_plain": "Practice guitar"}
+                                        "auto_derived": False, "cadence": "daily", "state_today": "not_yet",
+                                        "logged_today": False, "logged_yesterday": True, "title_plain": "Practice guitar"}
     assert habits["morning-walk"]["auto_derived"] is True
     assert "show_monthly" not in home and "anchor_of_day" not in home
 
@@ -597,41 +591,35 @@ def test_household_has_the_same_shape_and_a_missing_file_gives_no_rows(tmp_repo)
     assert [r["label"] for r in household["rows"]] == ["Car", "Hall closet"]
 
 
-def test_focuses_group_by_tier_with_light_projects_and_parked(tmp_repo):
+def test_focuses_group_by_tier_with_light_and_projects_and_parked_ones_leave(tmp_repo):
     _project_repo(tmp_repo)
     rows = [_vfrow("f-ai", None, title="Data course", status="green"),
             _vfrow("f-guitar", None, tier="foundation", title="Guitar", parked=True, status="parked"),
             _vfrow("f-book", None, tier="consuming", title="A book", status="yellow")]
     with patch.object(home_data, "status_rows", return_value=rows):
-        focuses = build_home({}, NOW)["focuses"]
+        home = build_home({}, NOW)
+    focuses = home["focuses"]
     assert [f["focus_id"] for f in focuses["pursuit"]] == ["f-ai"]
-    assert [f["focus_id"] for f in focuses["foundation"]] == ["f-guitar"]
+    assert focuses["foundation"] == []
+    assert home["parked_focuses"] == [{"id": "f-guitar", "title": "Guitar", "label": "Parked"}]
     assert [f["focus_id"] for f in focuses["consuming"]] == ["f-book"]
     ai = focuses["pursuit"][0]
     assert ai["light"] == "green" and ai["parked"] is False
     assert ai["projects"] == [{"id": "proj-live", "name": "Ship the dashboard"}]
-    assert focuses["foundation"][0]["parked"] is True
 
 
-def _pursuits(n, red_weeks_for=None, weeks=0):
-    return [_vfrow(f"p{i}", None, status="red" if f"p{i}" == red_weeks_for else "green",
-                   title=f"P{i}") | ({"weeks_red": weeks} if f"p{i}" == red_weeks_for else {}) for i in range(n)]
+SLOTTED = [{"id": f"p{i}", "tier": "pursuit", "slot": s} for i, s in enumerate(("always_on", "takes_turns", "small_moments"))]
 
 
-def test_repick_nudge_needs_six_pursuits_and_one_red_four_weeks(tmp_repo):
-    with patch.object(home_data, "status_rows", return_value=_pursuits(6, "p0", 4)):
-        assert build_home({}, NOW)["repick_nudge"] is True
-    with patch.object(home_data, "status_rows", return_value=_pursuits(6, "p0", 3)):
-        assert build_home({}, NOW)["repick_nudge"] is False
-    with patch.object(home_data, "status_rows", return_value=_pursuits(5, "p0", 9)):
-        assert build_home({}, NOW)["repick_nudge"] is False
-
-
-def test_repick_nudge_ignores_parked_pursuits(tmp_repo):
-    rows = _pursuits(6, "p0", 9)
-    rows[5]["parked"] = True
+@pytest.mark.parametrize("weeks,slots,parked,nudge", [
+    (4, 3, False, True), (3, 3, False, False), (9, 2, False, False), (9, 3, True, False)])
+def test_repick_nudge_needs_every_slot_full_and_one_red_four_weeks(tmp_repo, weeks, slots, parked, nudge):
+    _write(tmp_repo, "4-focus/_data/focus.ndjson", _nd(SLOTTED[:slots]))
+    rows = [_vfrow(r["id"], None, status="red" if i == 0 else "green", title=r["id"]) | {"weeks_red": weeks if i == 0 else 0}
+            for i, r in enumerate(SLOTTED[:slots])]
+    rows[-1]["parked"] = parked
     with patch.object(home_data, "status_rows", return_value=rows):
-        assert build_home({}, NOW)["repick_nudge"] is False
+        assert build_home({}, NOW)["repick_nudge"] is nudge
 
 
 def test_projects_active_and_other(tmp_repo):
@@ -641,7 +629,7 @@ def test_projects_active_and_other(tmp_repo):
     _write(tmp_repo, "5-projects/_data/projects.ndjson", _nd([
         {"id": "p-live", "name": "Live", "area": "career", "active": True, "total_parts": 4, "completed_parts": 1},
         {"id": "p-statused", "name": "Statused", "area": "career", "active": True, "status": "active",
-         "total_parts": 0, "completed_parts": 0},
+         "critical": True, "total_parts": 0, "completed_parts": 0},
         {"id": "p-parked-active", "name": "Parked flag", "area": "career", "active": True, "status": "parked"},
         {"id": "p-ondeck", "name": "On deck", "area": "health", "active": False, "status": "on-deck"},
         {"id": "p-nostatus", "name": "No status", "area": "health", "active": False},
@@ -652,13 +640,13 @@ def test_projects_active_and_other(tmp_repo):
         {"id": "p-dropped", "name": "Dropped B", "area": "health", "active": False, "status": "dropped"},
     ]))
     projects = build_home({}, NOW)["projects"]
-    row = {k: v for k, v in projects["active"][0].items() if k in ("id", "name", "area", "status", "pct", "next_task")}
+    row = {k: v for k, v in projects["active"][1].items() if k in ("id", "name", "area", "status", "pct", "next_task")}
     assert row == {"id": "p-live", "name": "Live", "area": "career", "status": "active", "pct": 25,
                    "next_task": {"id": "t-high", "title": "First step"}}
-    assert [p["id"] for p in projects["active"]] == ["p-live", "p-statused"]
-    assert projects["active"][1]["pct"] == 0 and projects["active"][1]["next_task"] is None
-    assert [p["id"] for p in projects["other"]] == ["p-ondeck", "p-nostatus", "p-parked-active", "p-parked"]
-    assert projects["other"][1]["status"] == "on-deck"
+    assert [(p["id"], p["critical"]) for p in projects["active"]] == [("p-statused", True), ("p-live", False)]  # critical first
+    assert projects["active"][0]["pct"] == 0 and projects["active"][0]["next_task"] is None
+    assert [p["id"] for p in projects["other"]] == ["p-parked-active", "p-ondeck", "p-nostatus", "p-parked"]
+    assert {p["status"] for p in projects["other"]} == {"parked"}
 
 
 def test_active_projects_carry_the_project_gauges(tmp_repo):
@@ -718,12 +706,12 @@ def test_day_rating_trend_thresholds(tmp_repo, ratings, light):
 
 
 @pytest.mark.parametrize("done,light", [(7, "green"), (4, "yellow"), (3, "red")])
-def test_picks_done_trend_thresholds(tmp_repo, done, light):
-    ids = [f"t{i}" for i in range(10)]
-    _write(tmp_repo, "6-tasks/_data/daily-focus.ndjson", _nd([
-        {"date": _days_back(1), "critical": ids, "completed": ids[:done]}]))
-    t = _trend(build_home({}, NOW), "Picks done")
-    assert t["light"] == light and t["why"] == f"{done} of 10 critical picks done"
+def test_menu_trend_counts_days_with_a_menu_task_done(tmp_repo, done, light):
+    days = [_days_back(i) for i in range(1, 11)]
+    _put_menu(tmp_repo, *(_stored(d, ["t1"]) for d in days))
+    _write(tmp_repo, "6-tasks/_data/task_events.ndjson", _nd(
+        [{"task_id": "t1", "event": "completed", "timestamp": d} for d in days[:done]]))
+    assert _trend(build_home({}, NOW), "Done from the menu")["light"] == light
 
 
 def test_pulse_levers_carry_nights_on_target(pulse_repo):
@@ -737,7 +725,7 @@ def test_trends_are_outcomes_only_and_sort_red_first(tmp_repo):
     rows = [{"date": _days_back(i), "rating": 5, "energy": 2, "mood": 3, "focus": 4} for i in range(3)]
     _write(tmp_repo, "data/day-tracking.ndjson", _nd(rows))
     trends = build_home({}, NOW)["trends"]
-    assert {t["name"] for t in trends} == {"Day rating", "Energy", "Mood", "Focus", "Picks done"}
+    assert {t["name"] for t in trends} == {"Day rating", "Energy", "Mood", "Focus"}
     by = {t["name"]: t["light"] for t in trends}
     assert by["Energy"] == "red" and by["Mood"] == "yellow" and by["Focus"] == "green"
     order = [{"red": 0, "yellow": 1, "green": 2}[t["light"]] for t in trends]
@@ -749,64 +737,22 @@ def test_week_lists_next_seven_days_from_the_cache(tmp_repo):
         {"id": "a", "summary": "Dentist visit", "start": {"dateTime": "2025-11-04T14:30:00-07:00"},
          "end": {"dateTime": "2025-11-04T15:30:00-07:00"}},
         {"id": "b", "summary": "Zorp festival", "start": {"date": "2025-11-03"}, "end": {"date": "2025-11-05"}},
+        {"id": "b", "summary": "Zorp festival", "start": {"date": "2025-11-03"}, "end": {"date": "2025-11-05"}},
         {"id": "c", "summary": "Too far away", "start": {"dateTime": "2025-11-21T09:00:00-07:00"},
          "end": {"dateTime": "2025-11-21T10:00:00-07:00"}},
     ]}))
     week = build_home({}, NOW)["week"]
     assert [d["date"] for d in week] == [_days_back(-i) for i in range(7)]
     by = {d["date"]: d["events"] for d in week}
-    assert by["2025-11-04"] == [{"start": None, "title": "Zorp festival"},
+    festival = {"start": None, "title": "Zorp festival", "first": "2025-11-03", "last": "2025-11-04"}
+    assert by["2025-11-04"] == [festival,
                                 {"start": "2025-11-04T14:30:00-07:00", "title": "Dentist visit"}]
-    assert by["2025-11-03"] == [{"start": None, "title": "Zorp festival"}]
+    assert by["2025-11-03"] == [festival]
     assert by["2025-11-05"] == []
 
 
 def test_week_empty_without_the_cache(tmp_repo):
     assert build_home({}, NOW)["week"] == []
-
-
-def test_skipped_pick_is_left_out_of_that_days_suggestions_only(tmp_repo, no_focus):
-    _healthy_day(tmp_repo)
-    _put_tasks(tmp_repo, [_task("task-a", impact="A", urgency="A"), _task("task-b", impact="B", urgency="B")])
-    _write(tmp_repo, "6-tasks/_data/daily-focus.ndjson",
-           _nd([{"date": "2025-11-02", "critical": [], "skipped": ["task-a"]}]))
-    assert [t["id"] for t in build_home({}, NOW)["suggested"]] == ["task-b"]
-    # From the evening the suggestions are for tomorrow, which skipped nothing.
-    assert [t["id"] for t in build_home({}, EVENING)["suggested"]] == ["task-a", "task-b"]
-
-
-def test_tomorrows_skipped_list_filters_tomorrows_suggestions(tmp_repo, no_focus):
-    _healthy_day(tmp_repo)
-    _put_tasks(tmp_repo, [_task("task-a", impact="A", urgency="A"), _task("task-b")])
-    _write(tmp_repo, "6-tasks/_data/daily-focus.ndjson",
-           _nd([{"date": "2025-11-03", "critical": [], "skipped": ["task-a"]}]))
-    assert [t["id"] for t in build_home({}, EVENING)["suggested"]] == ["task-b"]
-    assert "tomorrow_suggested" not in build_home({}, NOW)
-
-
-def test_all_picks_done_when_every_critical_pick_is_completed(tmp_repo, no_focus):
-    _healthy_day(tmp_repo)
-    _put_tasks(tmp_repo, [_task("task-a", status="done"), _task("task-b", status="done"),
-                          _task("task-c", impact="A", urgency="A"), _task("task-d")])
-    _write(tmp_repo, "6-tasks/_data/daily-focus.ndjson", _nd([
-        {"date": "2025-11-02", "critical": ["task-a", "task-b"], "bonus": "task-d", "completed": ["task-a", "task-b"]}]))
-    home = build_home({}, NOW)
-    assert home["all_picks_done"] is True
-    # The record's own ids, so Set can send them back unchanged with the new ones.
-    assert home["picks"]["critical_ids"] == ["task-a", "task-b"] and home["picks"]["bonus_id"] == "task-d"
-    # Suggestions stay filled for today, without today's own bonus.
-    assert [t["id"] for t in home["suggested"]] == ["task-c"]
-
-
-def test_all_picks_done_is_false_with_an_open_pick_or_no_picks(tmp_repo, no_focus):
-    _put_tasks(tmp_repo, [_task("task-a", status="done"), _task("task-b")])
-    assert build_home({}, NOW)["all_picks_done"] is False  # no record
-    _write(tmp_repo, "6-tasks/_data/daily-focus.ndjson", _nd([
-        {"date": "2025-11-02", "critical": ["task-a", "task-b"], "completed": ["task-a"]}]))
-    assert build_home({}, NOW)["all_picks_done"] is False
-    _write(tmp_repo, "6-tasks/_data/daily-focus.ndjson", _nd([
-        {"date": "2025-11-02", "critical": [], "skipped": ["task-b"]}]))
-    assert build_home({}, NOW)["all_picks_done"] is False  # a skip-only record has no picks
 
 
 def _tour(tmp_repo, areas_fresh=True):
@@ -839,10 +785,6 @@ def test_tour_look_stalled_project_then_none(tmp_repo, no_focus):
     _write(tmp_repo, "5-projects/_data/projects.ndjson", _nd([
         {"id": "p1", "name": "Fresh", "area": "career", "active": True, "started": "2025-10-31"}]))
     assert build_home({}, NOW)["tour_look"] is None
-
-
-def _home(ids, evening=False):
-    return {"evening": evening, "suggested": [{"id": i} for i in ids]}
 
 
 @pytest.mark.parametrize("log,needs", [
@@ -930,7 +872,6 @@ def test_lever_green_last_night_is_never_chronic(pulse_repo):
     assert lv["mark"] == "GREEN" and lv["chronic"] is False
 
 
-
 # Plain words on the page: targets, lever names, no dashes, and a pick that is also overdue.
 @pytest.mark.parametrize("raw,words", [
     ("<=10m, 70m to yellow", "10 min or less, 70 min short of yellow"),
@@ -965,18 +906,14 @@ def test_pulse_verdict_and_move_carry_no_dashes(pulse_repo):
     assert "—" not in pulse["move"] and "–" not in pulse["move"]
 
 
-def test_needs_you_rows_say_when_they_are_one_of_todays_picks(tmp_repo, no_focus):
-    _write(tmp_repo, "6-tasks/_data/daily-focus.ndjson", _nd([
-        {"date": "2025-11-02", "critical": ["task-crit"], "bonus": "task-late"}]))
-    _put_tasks(tmp_repo, [_task("task-late", deadline="2025-10-31"), _task("task-crit", deadline="2025-11-03"),
-                          _task("task-other", deadline="2025-11-01")])
+def test_a_needs_you_task_on_the_menu_is_tagged_and_its_row_carries_the_date(tmp_repo, no_focus):
+    _put_tasks(tmp_repo, [_task("task-late", deadline="2025-10-31"), _task("task-far", deadline="2025-12-02"),
+                          _task("task-bot", deadline="2025-11-01", agent_doable="yes")])
     home = build_home({}, NOW)
-    # needs_you keeps its rows and cap for every surface; the new field only tags them.
-    assert [(n["id"], n["in_picks"]) for n in home["needs_you"]] == [("task-late", "bonus"), ("task-other", None)]
-    # The pick whose row the page hides carries the deadline flag instead, so the page
-    # shows one card with one Done. A pick with no needs_you row gets no flag.
-    assert home["picks"]["bonus"]["flag"] == {"why": "overdue since", "date": "2025-10-31"}
-    assert home["picks"]["critical"][0]["flag"] is None
+    # The rows stay for every surface; the tag says which one the page leaves to the menu.
+    assert [(n["id"], n["on_menu"]) for n in home["needs_you"]] == [("task-late", True), ("task-bot", False)]
+    flags = {r["id"]: r["flag"] for r in home["menu"]["ranked"]}
+    assert flags == {"task-late": {"why": "overdue since", "date": "2025-10-31"}, "task-far": None}
 
 
 def test_habits_carry_a_plain_title_for_the_page(tmp_repo):
@@ -986,15 +923,3 @@ def test_habits_carry_a_plain_title_for_the_page(tmp_repo):
         habit = build_home({}, NOW)["habits"][0]
     assert habit["title"] == "HIIT session"  # every other surface keeps its title
     assert habit["title_plain"] == "Interval training session"
-
-
-def test_a_pick_without_a_deadline_in_the_window_has_no_flag(tmp_repo, no_focus):
-    _write(tmp_repo, "6-tasks/_data/daily-focus.ndjson", _nd([{"date": "2025-11-02", "critical": ["task-a"]}]))
-    _put_tasks(tmp_repo, [_task("task-a", deadline="2025-12-02")])
-    assert build_home({}, NOW)["picks"]["critical"][0]["flag"] is None
-
-
-
-def test_review_hints_carry_no_dashes():
-    """The home page shows a due review's hint as written here (web UI text: no dashes)."""
-    assert not [k for k, v in home_data.REVIEW_SKILLS.items() if "\u2014" in v or "\u2013" in v]

@@ -9,6 +9,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from derive_sleep_habit import HABIT_ID, SOURCE, derived_rows, merge
+from habit_kinds import NO_DATA
 
 
 def day(date, timing):
@@ -22,8 +23,7 @@ class TestDerivedRows(unittest.TestCase):
                          [("2025-01-26", True), ("2025-01-27", False)])
 
     def test_night_without_sleep_data_produces_no_row(self):
-        # Absence already reads as a miss; writing `false` for a night the watch
-        # was off would be a fabricated miss, which poisons the rate.
+        # Writing `false` for a night the watch was off would be a fabricated miss.
         self.assertEqual(derived_rows([day("2025-01-26", None)]), [])
 
     def test_missing_qqrt_block_produces_no_row(self):
@@ -31,6 +31,31 @@ class TestDerivedRows(unittest.TestCase):
 
     def test_rows_carry_the_derived_source(self):
         self.assertEqual(derived_rows([day("2025-01-26", True)])[0]["source"], SOURCE)
+
+
+class TestNoDataNights(unittest.TestCase):
+    def _states(self, *args, **kw):
+        return {r["date"]: r.get("skip_reason") or r["completed"] for r in derived_rows(*args, **kw)}
+
+    def test_a_night_the_watch_missed_is_a_skip_up_to_yesterday(self):
+        days = [day("2025-01-26", True), day("2025-01-27", None), day("2025-01-29", False)]
+        self.assertEqual(self._states(days, today="2025-01-31"), {
+            "2025-01-26": True, "2025-01-27": NO_DATA, "2025-01-28": NO_DATA,
+            "2025-01-29": False, "2025-01-30": NO_DATA})
+
+    def test_none_before_the_habit_started_or_the_first_timed_night(self):
+        days = [day("2025-01-20", None), day("2025-01-26", True)]
+        self.assertEqual(set(self._states(days, today="2025-01-28")), {"2025-01-26", "2025-01-27"})
+        self.assertEqual(self._states(days, started="2025-01-28", today="2025-01-29"),
+                         {"2025-01-26": True, "2025-01-28": NO_DATA})
+
+    def test_a_repo_with_no_watch_gets_no_rows(self):
+        self.assertEqual(derived_rows([day("2025-01-20", None)], today="2025-02-20"), [])
+
+    def test_a_late_sync_replaces_the_no_data_row(self):
+        before = merge([], derived_rows([day("2025-01-26", True)], today="2025-01-28"))
+        after = merge(before, derived_rows([day("2025-01-26", True), day("2025-01-27", True)], today="2025-01-28"))
+        self.assertEqual([r["completed"] for r in after], [True, True])
 
 
 class TestMerge(unittest.TestCase):

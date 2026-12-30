@@ -9,7 +9,8 @@ One daily run (systemd timer `pfc-ai-news`, early morning local time):
    logged as skipped without a Claude call, so the backlog never floods the tablet;
 3. one headless Claude call decides keep or skip for the rest (ai_news_filter.py);
 4. each kept post: an EPUB uploaded to the reMarkable folder `AI News`, and, unless it
-   is partial or a changelog entry and while the month's voice budget lasts, an MP3;
+   is a changelog entry and while the month's voice budget lasts, an MP3 (a partial post,
+   summary only, is read as a short summary episode that says so);
 5. append one line per finished post to data/ai-news.ndjson as it finishes (a run cut
    short reuses the MP3s it already made); prune MP3s older than `audio_keep_days`,
    rewrite the feed, commit and push. A post that got no audio because the month's
@@ -241,14 +242,14 @@ def process(cfg, env, steps=Steps, work=WORK, log_path=LOG, now=None, dry_run=Fa
         except Exception as e:
             failed(p, f"epub: {e}")
             continue
-        speakable = not a["partial"] and p.get("kind") != "changelog" and p.get("audio", True) and a["text"]
+        speakable = p.get("kind") != "changelog" and p.get("audio", True) and a["text"]
         f = feed_dir / "episodes" / episode_file(url)
         if speakable and f.is_file() and f.stat().st_size:
             rec["mp3"], rec["seconds"] = f.name, steps.duration(f)  # spoken by a run cut short
         elif speakable and env.get("GOOGLE_TTS_API_KEY"):
-            if usage.allowed(month, len(a["text"]), cfg.get("monthly_char_cap", ai_news_tts.MONTHLY_CAP)):
+            spoken = spoken_text(a)
+            if usage.allowed(month, len(spoken), cfg.get("monthly_char_cap", ai_news_tts.MONTHLY_CAP)):
                 try:
-                    spoken = f"{a['title']}.\n\n{a['text']}"
                     usage.add(month, steps.speak(spoken, cfg["voice"], env["GOOGLE_TTS_API_KEY"], f))
                     rec["mp3"] = f.name
                     rec["seconds"] = steps.duration(f)
@@ -281,6 +282,13 @@ def process(cfg, env, steps=Steps, work=WORK, log_path=LOG, now=None, dry_run=Fa
             "retrying": sorted(state["attempts"]), "records": done, "voiced_late": late}
 
 
+def spoken_text(a):
+    """What the voice reads: the title, the article and, for a partial post, a closing line
+    saying it was only the summary. Its length is what counts against the monthly allowance."""
+    closing = "\n\nThat was the summary only. The site has the full post." if a["partial"] else ""
+    return f"{a['title']}.\n\n{a['text']}{closing}"
+
+
 def voice_late(cfg, env, steps, state, usage, month, feed_dir, log, now):
     """Kept posts that got no audio because the month's voice allowance ran out, read
     aloud newest first while this month's allowance lasts (so on the 1st, after a month
@@ -302,13 +310,14 @@ def voice_late(cfg, env, steps, state, usage, month, feed_dir, log, now):
                                "summary": "", "content_html": ""})
         except Exception:  # noqa: BLE001 — try again on the next run
             continue
-        if a["partial"] or not a["text"]:
+        if not a["text"]:
             continue
-        if not usage.allowed(month, len(a["text"]), cap):
+        spoken = spoken_text(a)
+        if not usage.allowed(month, len(spoken), cap):
             break
         f = feed_dir / "episodes" / episode_file(r["url"])
         try:
-            usage.add(month, steps.speak(f"{a['title']}.\n\n{a['text']}", cfg["voice"], env["GOOGLE_TTS_API_KEY"], f))
+            usage.add(month, steps.speak(spoken, cfg["voice"], env["GOOGLE_TTS_API_KEY"], f))
         except Exception:  # noqa: BLE001
             continue
         done[r["url"]] = {"mp3": f.name, "seconds": steps.duration(f), "on": now.isoformat()}

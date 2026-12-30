@@ -12,6 +12,7 @@ import json
 import re
 import subprocess
 import tempfile
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -87,6 +88,21 @@ def _request(text, voice, key):
         return base64.b64decode(json.load(r)["audioContent"])
 
 
+def _speak(part, voice, key):
+    """The MP3 pieces for one part. The service answers 400 to a "sentence" that is too long,
+    usually code that came through as text. Then each paragraph goes alone and the refused
+    ones are left out, so one block of code does not cost the whole episode."""
+    def pieces(texts, on_refusal):
+        for text in texts:
+            try:
+                yield _request(text, voice, key)
+            except urllib.error.HTTPError as err:
+                if err.code != 400:
+                    raise
+                yield from on_refusal(text)
+    return list(pieces([part], lambda text: pieces([p for p in text.split("\n\n") if p.strip()], lambda _: ())))
+
+
 def synthesize(text, voice, key, out):
     """Speak `text` into the MP3 at `out`. Returns the number of characters sent."""
     parts = chunks(text)
@@ -94,10 +110,12 @@ def synthesize(text, voice, key, out):
     out.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory() as tmp:
         files = []
-        for i, part in enumerate(parts):
-            f = Path(tmp) / f"{i:04d}.mp3"
-            f.write_bytes(_request(part, voice, key))
+        for piece in (p for part in parts for p in _speak(part, voice, key)):
+            f = Path(tmp) / f"{len(files):04d}.mp3"
+            f.write_bytes(piece)
             files.append(f)
+        if not files:
+            raise RuntimeError("the voice service refused all of the text")
         if len(files) == 1:
             out.write_bytes(files[0].read_bytes())
         else:

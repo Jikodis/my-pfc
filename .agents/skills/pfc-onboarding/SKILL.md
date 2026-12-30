@@ -5,7 +5,7 @@ description: Introduce PFC system features one at a time. Use when the user says
 
 # PFC Onboarding
 
-Walk new users through the system one feature at a time. This skill covers the full feature catalog (55 features across 10 categories). State persists across sessions in `config/onboarding.ndjson`.
+Walk new users through the system one feature at a time. This skill covers the full feature catalog (56 features across 10 categories). State persists across sessions in `config/onboarding.ndjson`.
 
 ---
 
@@ -54,7 +54,7 @@ When appending a `tried` event, always append it immediately after the user comp
 
 ## Step 3: Feature catalog
 
-55 features across 10 categories. Auth-gated features require external service setup before the lesson can proceed.
+56 features across 10 categories. Auth-gated features require external service setup before the lesson can proceed.
 
 | Category | Feature key | Description | Auth-gated? |
 |---|---|---|---|
@@ -65,15 +65,16 @@ When appending a `tried` event, always append it immediately after the user comp
 | daily-loop | daily-loop/add-task | Capture a task | No |
 | daily-loop | daily-loop/list-tasks | See your open tasks | No |
 | daily-loop | daily-loop/complete-task | Mark a task done | No |
-| daily-loop | daily-loop/focus-2plus1 | Pick 2 critical + 1 bonus for the day | No |
-| daily-loop | daily-loop/evening-checkin | End-of-day spine: rate/log today, habits, rolling reviews, set tomorrow's 2+1 | No |
+| daily-loop | daily-loop/task-menu | Choose from the day's short task menu | No |
+| daily-loop | daily-loop/refresh | Fetch the calendar and starred email and update Trello now | Yes |
+| daily-loop | daily-loop/evening-checkin | End-of-day spine: rate/log today, habits, the one review, tomorrow's task menu | No |
 | daily-loop | daily-loop/plan-open-day | Plan a wide-open day as a chain of calendar blocks | No |
 | daily-loop | daily-loop/log-day | Rate the day (1–5) | No |
 | daily-loop | daily-loop/add-hypothesis | Capture a testable claim | No |
 | daily-loop | daily-loop/add-project | Register a new short-term project | No |
 | daily-loop | daily-loop/daily-summary | One dashboard of the day: calendar, habits, projects, focus, trends | No |
 | daily-loop | daily-loop/stuck | Get unstuck when frozen, locked in, tired or overwhelmed | No |
-| daily-loop | daily-loop/schedule-focus | Put the day's 2+1 tasks on the calendar | Yes |
+| daily-loop | daily-loop/schedule-focus | Put the tasks you chose on the calendar | Yes |
 | daily-loop | daily-loop/summarize-project | Status summary of one project | No |
 | tracking | tracking/habits | Daily + monthly habit logging | No |
 | tracking | tracking/day-rating | Emotional/energy/focus tracking | No |
@@ -83,8 +84,8 @@ When appending a `tried` event, always append it immediately after the user comp
 | knowledge | knowledge/findings | Promote validated hypotheses | No |
 | health | health/supplements | Supplement registry | No |
 | health | health/google-health | Auto-fetch sleep + AZM | Yes |
-| reviews | reviews/rolling-reviews | The review ledger: the evening check-in points at up to 2 due items, `/pfc-review` does them | No |
-| reviews | reviews/review-catchup | `/pfc-review` — do the due reviews one at a time, each as a short form | No |
+| reviews | reviews/rolling-reviews | The one review up now, at most 3 rows, the same on every surface | No |
+| reviews | reviews/review-catchup | `/pfc-review` — do the one review up now as a short form | No |
 | reviews | reviews/yearly-checkin | Annual reflection | No |
 | reviews | reviews/revive | Detect and revive stalled tasks and projects | No |
 | reviews | reviews/usage-audit | Check whether the system is actually being used and producing | No |
@@ -100,9 +101,9 @@ When appending a `tried` event, always append it immediately after the user comp
 | integrations | integrations/trello-inbox | Phone widget for fast voice capture | Yes |
 | integrations | integrations/trello-dashboard | Full PFC board + mark-complete sync from phone | Yes |
 | integrations | integrations/trmnl | Build or edit a screen for the TRMNL e-ink display | Yes |
-| integrations | integrations/remarkable | The home page, the due review and the task list as pages to write on, on a reMarkable tablet | Yes |
+| integrations | integrations/remarkable | The home page, the review, your tasks and each project as pages to write on, on a reMarkable tablet | Yes |
 | integrations | integrations/ai-news | Followed AI blogs as reMarkable EPUBs and a private podcast feed | Yes |
-| integrations | integrations/daily-sync | A morning job on your Mac that pulls Trello ticks, labeled emails and the calendar into the repo | Yes |
+| integrations | integrations/daily-sync | A morning job on your Mac that pulls Trello ticks, starred emails and the calendar into the repo | Yes |
 | integrations | integrations/duet-operator | Run the system from Claude Duet threads, reading the Trello board's 🤖 Brief card | Yes |
 | meta | meta/personas | Voice/character overlays for the assistant | No |
 | meta | meta/profile | Personality/brain context (interview + optional assessments) | No |
@@ -147,7 +148,7 @@ Run the matching lesson below. After the user completes "Try it now," append a `
 ### Lesson: daily-loop/add-task
 
 **What it is**
-Tasks live in `6-tasks/_data/tasks.ndjson`. Every task has a size (XS–XL), location (Home/PC/Errand/Phone/Anywhere), impact (high/medium/low), and urgency (high/medium/low). The system picks tasks for you based on these fields — you don't have to re-prioritize by hand each morning.
+Tasks live in `6-tasks/_data/tasks.ndjson`. Every task has a size (XS–XL), location (Home/PC/Errand/Phone/Anywhere), impact (high/medium/low), and urgency (high/medium/low). The system builds a short daily menu from these fields, so you never have to rank the whole list by hand.
 
 **Why use it**
 Use this whenever something occurs to you that you don't want to lose. The external capture is the whole point — your brain doesn't have to hold it. Skip if you already have a capture system you trust.
@@ -210,13 +211,13 @@ The skill will ask which task to close if you don't specify one.
 
 ---
 
-### Lesson: daily-loop/focus-2plus1
+### Lesson: daily-loop/task-menu
 
 **What it is**
-Each morning you pick 3 deliberate items: 2 critical tasks + 1 bonus stretch task. Optionally a 4th slot for an active project task. Logged in `6-tasks/_data/daily-focus.ndjson`. The morning check-in runs this automatically, but you can run it standalone too.
+A short menu of tasks each day: up to five ranked by due date and priority, and up to three from the back burner that you have not seen for a while. You choose what to do, or nothing. A row you keep passing over rests after three days and comes back later. Shown on the web page, Trello, the TRMNL screen and in chat; saved in `6-tasks/_data/daily-focus.ndjson`.
 
 **Why use it**
-The 2+1 structure prevents the "I'll just pick the easy things" trap. Two critical items forces prioritization. The bonus slot gives you a safe stretch without guilt if it doesn't land. If you're doing the evening check-in daily, tomorrow's 2+1 is picked there automatically — no need to run it separately.
+Choosing from eight is easy; choosing from eighty is not. The rotation keeps the list worth reading, and the back-burner rows mean nothing is forgotten. "Not today" hides a task for the day without losing it. The evening check-in also shows tomorrow's menu.
 
 **Try it now**
 ```
@@ -227,20 +228,20 @@ Or as part of the daily spine:
 /pfc-evening-checkin
 ```
 
-*(After user completes the action, append `tried` event for `daily-loop/focus-2plus1`.)*
+*(After user completes the action, append `tried` event for `daily-loop/task-menu`.)*
 
 **Skip / dismiss**
-`/pfc-onboarding skip daily-loop/focus-2plus1`
+`/pfc-onboarding skip daily-loop/task-menu`
 
 ---
 
 ### Lesson: daily-loop/evening-checkin
 
 **What it is**
-The daily spine. Logs which focus tasks were completed, surfaces active project status, prompts for manual habits, rates the day, drips ≤2 due rolling reviews, then trickles Current Focus and pre-commits tomorrow's 2+1. Takes 5-10 minutes. This is the one daily ritual — there's no separate morning routine.
+The daily spine. Shows which chosen tasks were completed, surfaces active project status, prompts for manual habits, rates the day, shows the one review up now, then trickles Current Focus and shows tomorrow's task menu. Takes 5-10 minutes. This is the one daily ritual — there's no separate morning routine.
 
 **Why use it**
-The evening check-in closes today's loop *and* opens tomorrow's. It catches drift — tasks that didn't happen, habits that were missed, project velocity that slipped — surfaces whatever reviews are due, and hands you a pre-committed 2+1 so tomorrow starts with a plan already in place. If you do one thing in the system daily, make it this.
+The evening check-in closes today's loop *and* opens tomorrow's. It catches drift — tasks that didn't happen, habits that were missed, project velocity that slipped — surfaces whatever reviews are due, and shows tomorrow's menu so you can choose tonight if you want to. If you do one thing in the system daily, make it this.
 
 **Try it now**
 ```
@@ -262,7 +263,7 @@ Takes a wide-open day — a Saturday, a holiday, a PTO day — and lays it out a
 **Why use it**
 Open days fail differently than structured ones. On a workday, each thing bends out of the thing before it; on an open day every block is a cold start, and a cold start reliably loses to "not worth it." A written list of ten things is an invisible object, not a trigger. The chain is the fix: every block carries the running state it starts from. The capacity math is the other half — ten things planned into six hours is the second failure, and this is the only skill that totals it out loud.
 
-The whole day replaces the 2+1 (that day's anchor instance is folded into the chain), so what's in each slot is readable straight off the calendar.
+The whole day replaces the task menu, so what's in each slot is readable straight off the calendar.
 
 **Try it now**
 ```
@@ -314,10 +315,22 @@ The skill will ask for a rating and a few optional tags.
 
 ---
 
+### Lesson: daily-loop/refresh
+
+**What it is**
+Fetches what lives outside the repo, right now: the calendar, starred emails (each becomes a task) and the Trello board. The `Refresh` button at the top of the web home page runs the same skill. Auth-gated: each part needs its own connector, and a part that is not connected is skipped (`docs/install/connectors.md`).
+
+**Why use it**
+The evening check-in and the optional daily sync do this once a day. Use it when you starred an email or changed your calendar and want to see it now.
+
+**Try it now:** `/pfc-refresh` | **Skip:** `/pfc-onboarding skip daily-loop/refresh`
+
+---
+
 ### Lesson: daily-loop/daily-summary
 
 **What it is**
-One dashboard of the day: today's calendar, habits logged so far, active projects, today's 2+1, and the recent day-rating trend.
+One dashboard of the day: today's calendar, habits logged so far, active projects, today's task menu, and the recent day-rating trend.
 
 **Try it now:** `/pfc-daily-summary` | **Skip:** `/pfc-onboarding skip daily-loop/daily-summary`
 
@@ -335,7 +348,7 @@ A short diagnosis for a body state that blocks work (frozen, locked in, mediocre
 ### Lesson: daily-loop/schedule-focus
 
 **What it is**
-Places today's 2+1 tasks into open calendar slots on your primary calendar, or re-places them after the day shifts. Auth-gated: needs the Calendar connector (`docs/install/connectors.md`).
+Places the tasks you chose today into open calendar slots on your primary calendar, or re-places them after the day shifts. Auth-gated: needs the Calendar connector (`docs/install/connectors.md`).
 
 **Try it now:** `/pfc-schedule-focus` | **Skip:** `/pfc-onboarding skip daily-loop/schedule-focus`
 
@@ -444,19 +457,19 @@ Auth-gated — requires Google Health setup. See `docs/install/connectors.md`. *
 ### Lesson: reviews/rolling-reviews
 
 **What it is**
-The old weekly/monthly ritual reviews are gone. Their work lives in a rolling ledger (`data/review-ledger.ndjson`): each review item has a cadence (weekly/monthly/quarterly) and a `last_done`. Your evening check-in points at up to 2 *due* items per night, and `/pfc-review` does them one at a time, each as a short form you answer in one reply. No batch ritual to remember — the reviews come to you, a couple at a time.
+The old weekly/monthly ritual reviews are gone. Their work lives in a rolling ledger (`data/review-ledger.ndjson`), and every surface shows the same **one review up now**: at most 3 rows, each with a few options to pick from. The weekly review comes up on Sunday and Monday, the monthly one from the 4th to the 8th, the quarterly one from the 9th to the 15th of January, April, July and October, and the yearly one in five short parts from January 16. Smaller reviews fill the time between, and the ones the data can answer are done for you.
 
 **Why use it**
-Batch reviews get skipped (the morning gets away from you, the week fills up). Dripping 2/night keeps the review load tiny and always-current instead of a dreaded 30-minute block. You don't invoke this directly — it's part of `/pfc-evening-checkin`.
+Batch reviews get skipped, and a visible backlog makes you stop looking. Three rows take a minute, and nothing here ever says how many reviews wait or how late one is.
 
-**Try it now:** `/pfc-evening-checkin` (watch the rolling-reviews step) | **Skip:** `/pfc-onboarding skip reviews/rolling-reviews`
+**Try it now:** `/pfc-evening-checkin` (watch the review step) | **Skip:** `/pfc-onboarding skip reviews/rolling-reviews`
 
 ---
 
 ### Lesson: reviews/review-catchup
 
 **What it is**
-`/pfc-review` does the most overdue due review as a short form: a numbered table of rows (tasks, habits, focuses, areas) with a few options each, or a question or two. Answer in one reply ("1 keep, 2 drop, 3 park"), and the answers are applied and the review is stamped. Then it offers the next one, so you can clear a backlog one review at a time. A review too long for one form carries over: the next sitting starts where you stopped.
+`/pfc-review` shows the one review up now as a short table: up to 3 rows (tasks, habits, focuses, areas) with a few options each. Answer in one reply ("1 keep, 2 drop"), and the answers are carried out and the review is stamped. Say "another one" for the next. `/pfc-review <id>` runs a named one any time, for example `/pfc-review focus-repick`.
 
 **Try it now:** `/pfc-review` | **Skip:** `/pfc-onboarding skip reviews/review-catchup`
 
@@ -473,7 +486,7 @@ Batch reviews get skipped (the morning gets away from you, the week fills up). D
 ### Lesson: reviews/revive
 
 **What it is**
-A diagnostic skill that finds stalled work and walks you through a structured revival. It scans for six signals — projects with no measurable velocity, projects sitting at zero parts completed for ≥14 days, open tasks older than 30 days, high-impact open tasks older than 7 days, tasks that have been in the 2+1 for ≥3 days without completing, and active projects with no activity in the event log for ≥10 days. For each stalled item, it asks why (using a multi-select diagnostic across seven frameworks: initiation deficit, missing implementation intention, external dependency, low salience, delay discounting, behavioral-activation drift, or the honest answer that it's time to drop the work) and proposes a tailored intervention. Outcomes are appended to `data/revive-events.ndjson` so the pattern of what works for you compounds over time.
+A diagnostic skill that finds stalled work and walks you through a structured revival. It scans for six signals — projects with no measurable velocity, projects sitting at zero parts completed for ≥14 days, open tasks older than 30 days, high-impact open tasks older than 7 days, tasks that have been chosen for ≥3 days without completing, and active projects with no activity in the event log for ≥10 days. For each stalled item, it asks why (using a multi-select diagnostic across seven frameworks: initiation deficit, missing implementation intention, external dependency, low salience, delay discounting, behavioral-activation drift, or the honest answer that it's time to drop the work) and proposes a tailored intervention. Outcomes are appended to `data/revive-events.ndjson` so the pattern of what works for you compounds over time.
 
 **Why use it**
 Stalled work is the most expensive state in any productivity system because it taxes you without producing anything. Asking "what should I do next?" reaches for the easiest item; asking "what's stalled and why?" reaches for the item your system already failed once. Revive is surfaced by the `stale-task-triage` rolling review (evening check-in or `/pfc-review`), but it's also worth running standalone when you feel the drag of unfinished work without being able to name it.
@@ -615,10 +628,10 @@ Visions written cold tend to be what you think you *should* want. A brainstorm f
 ### Lesson: focus/current-focus
 
 **What it is**
-The Focus layer sits between Visions (years) and Projects (weeks): the scarce, capped, traffic-lit list of what you're actively on **this quarter**. Three tiers — 🧱 Foundations (always-on keystones), 🎯 Active Pursuits (hard cap 6), 🎧 Currently Consuming (book/podcasts/audiobook). Each pursuit carries a traffic light (🟢 going / 🟡 easing / 🔴 paused) and a **landing** — the anchor-first when/where it actually fires.
+The Focus layer sits between Visions (years) and Projects (weeks): the scarce, capped, traffic-lit list of what you're actively on **this quarter**. Three tiers — 🧱 Foundations (always-on keystones), 🎯 Active Pursuits (one per slot: always on, takes turns, small moments, and any scheduled classes), 🎧 Currently Consuming (book/podcasts/audiobook). Each pursuit carries a traffic light (🟢 going / 🟡 slipping / 🔴 not happening) and a **landing** — the anchor-first when/where it actually fires.
 
 **Why use it**
-Long-running interests vanish when nothing keeps them in perception. The Focus list is the middle altitude that keeps a quarter's worth of pursuits visible (it trickles into every evening check-in) without pretending they're projects with deadlines. The caps force honesty about how much fits in a quarter.
+Long-running interests vanish when nothing keeps them in perception. The Focus list is the middle altitude that keeps a quarter's worth of pursuits visible (it trickles into every evening check-in) without pretending they're projects with deadlines. The slots force honesty about how much fits in a quarter, and once a week the "Not moving" review brings you one thing that has stopped and one change to try, before anyone suggests dropping it.
 
 **Try it now:** `/pfc-focus` | **Skip:** `/pfc-onboarding skip focus/current-focus`
 
@@ -634,43 +647,27 @@ Auth-gated — requires Google Calendar MCP setup. See `docs/install/connectors.
 
 ### Lesson: integrations/email-triage
 
-**What it is.** `/pfc-email-triage` walks your Gmail inbox by priority and offers to convert each high-or-medium-priority email into a task. The skill requires 9 manually-applied labels — without them, the queries return zero results and the skill has nothing to show.
+**What it is.** Star an email and it becomes a task. `/pfc-email-triage` turns every starred inbox email into a linked task, and completes the task when you archive or delete the email or take the star off. Star = "this needs doing"; archive = "handled".
 
-**The label scheme.** A 3×3 grid: first letter = **importance** (A high · B medium · C low), second letter = **urgency** (same axes). 9 labels total, plus an implicit "unprocessed" bucket for inbox emails that haven't been labeled yet.
+**Setup.** None for one level: the plain yellow star is medium. For more, open Gmail in a browser → Settings → See all settings → General → Stars, drag these into "In use", and save. Clicking the star again then moves through them.
 
-| Importance ↓ / Urgency → | A (urgent) | B (medium) | C (low) |
-|---|---|---|---|
-| **A (high)** | `AA` Top | `AB` High | `AC` Medium |
-| **B (medium)** | `BA` High | `BB` Medium | `BC` Low |
-| **C (low)** | `CA` Medium | `CB` Low | `CC` Lowest |
-
-Why two axes: a 1-D priority scheme collapses "really matters but not on fire" (e.g. quarterly tax planning) with "not important but yelling for response" (e.g. a vendor's follow-up email). Two axes keeps them distinct, and the diagonal becomes the natural sort order.
-
-**Setup — create the 9 labels:**
-
-1. Open Gmail in a browser.
-2. Left sidebar → scroll down → **Create new label** → enter `AA` → Create. Repeat for `AB`, `AC`, `BA`, `BB`, `BC`, `CA`, `CB`, `CC`. (Yes, 9 clicks. One-time.)
-3. Optional: assign colors. A common pattern is reds for AA-AB-BA (top + high), oranges for AC-BB-CA (medium), yellows for BC-CB (low), green for CC (lowest). Color is cosmetic — the skill reads label names only.
-
-**Bulk-apply via Gmail filters (optional but recommended):**
-
-Gmail can auto-apply labels by sender pattern. Settings → Filters and Blocked Addresses → Create a new filter:
-
-- `from:(boss@example.com OR cofounder@example.com)` → Apply label `AB`
-- `from:(*@bank.example.com OR *@irs.gov)` → Apply label `AC`
-- `from:(notifications@*.com OR newsletters@*.com)` → Apply label `BC`
-
-After creating each filter, check "Apply to existing conversations" to backfill.
+| Star | Means |
+|---|---|
+| Red exclamation mark | Top: matters and is urgent |
+| Red star | High |
+| Yellow star | Medium |
+| Green star | Low |
+| Blue star | Lowest |
 
 **Daily workflow:**
 
-- Anything that lands unlabeled in inbox is "unprocessed." During the day, swipe-label or click-label important threads as `AA`/`AB`/`BA`/`AC`/`BB`/`CA`.
-- **Labeling an email creates a task.** The pipeline (`pfc-email-triage` Step 0, run daily by the evening check-in) auto-creates a linked task for every labeled inbox email, and auto-completes the task when the email leaves the inbox (archived or deleted). Label = "this needs action"; archive = "handled".
-- Run `/pfc-email-triage` once or twice a day. It shows everything labeled, walks you through high/medium items, offers to convert each into a task.
+- Star what needs doing as you read mail, on any device. Unstarred mail is left alone.
+- The evening check-in, the web page's `Refresh` button and the daily sync all pick the stars up.
+- `/pfc-email-triage` shows what is starred. "Clear my inbox" goes through the rest in batches you approve.
 
 **MCP gate:** also requires the Gmail MCP connector. See `docs/install/connectors.md` for the auth flow.
 
-**Skip:** `/pfc-onboarding skip integrations/email-triage` if you don't use Gmail or don't want labeled triage.
+**Skip:** `/pfc-onboarding skip integrations/email-triage` if you don't use Gmail or don't want email tasks.
 
 ---
 
@@ -734,7 +731,7 @@ The skill will walk through each card, propose what to do with it, and delete it
 
 ### Lesson: integrations/trello-dashboard
 
-**What it is.** A read-only mirror of your entire PFC system rendered onto a Trello board: values, areas, visions, projects, today's 2+1, all open actions, daily/monthly habits, recent day ratings, calendar week, top-priority email, insights, findings, hypotheses, supplements. Combined with the `📥 Inbox` list from the previous lesson, this is the single most useful thing you can do for phone-accessible system visibility. Two-way sync lets you tick off tasks and habits from a home-screen widget and have them flow back into the repo.
+**What it is.** A read-only mirror of your entire PFC system rendered onto a Trello board: values, areas, visions, projects, today's task menu, all open actions, daily/monthly habits, recent day ratings, calendar week, top-priority email, insights, findings, hypotheses, supplements. Combined with the `📥 Inbox` list from the previous lesson, this is the single most useful thing you can do for phone-accessible system visibility. Two-way sync lets you tick off tasks and habits from a home-screen widget and have them flow back into the repo.
 
 **Why this matters specifically for the kinds of brains this template targets.** Story memory loss, low working-memory carry between contexts, ADHD's "out of sight, out of mind" tax — the dashboard is the externalized prefrontal cortex layer. If you have any version of "I forget what I was tracking once I close the laptop," this fixes it.
 
@@ -762,17 +759,17 @@ Then run `/pfc-onboarding reset integrations/trello-dashboard` once you've worke
 1. **Setup walkthrough** (~15–20 min) — covered by `docs/install/trello.md`. By the time you start this lesson the board should already exist, the API key/token should be in `.env`, and `/pfc-render-trello` should produce cards. If it doesn't, fix that first.
 2. **Widget setup** (~5–10 min) — `docs/install/trello.md` Step 6. Decide which lists you want as home-screen widgets. Most-recommended starter set:
    - `📥 Inbox` (capture; Android list widget with `+` button)
-   - `✅ The 2+1` (tap-to-complete today's focus; archive a card to drop that pick)
+   - `🍽️ Pick from these` (today's task menu: tap to complete, archive a card for "not today")
    - `☀️ Habits` (tap-to-check off habits)
    - One board widget as a one-tap launcher into the full dashboard.
    Add the others (`🦸 Body first` with the day's rating card, `🗓️ Week`, `🛠️ Projects`, `🧠 Front of mind`, `🎯 Focuses`) once you know which surfaces you reach for most.
-3. **Sync verification** (~5 min) — mark a habit complete from the widget, run `/pfc-sync-trello` or wait for the next checkin, and confirm the entry landed in `7-habits/_data/habits-daily.ndjson`. Do the same for a 2+1 task. If the round-trip works, the system is live.
+3. **Sync verification** (~5 min) — mark a habit complete from the widget, run `/pfc-sync-trello` or wait for the next checkin, and confirm the entry landed in `7-habits/_data/habits-daily.ndjson`. Do the same for a menu task. If the round-trip works, the system is live.
 
 **Try it now**
 
 1. Run a render: `/pfc-render-trello`.
-2. Open the board on your phone. Confirm cards have populated across `🦸 Body first`, `✅ The 2+1`, `☀️ Habits`, `🛠️ Projects`, etc.
-3. Set up at least the `📥 Inbox` + `✅ The 2+1` + Board widgets on your home screen.
+2. Open the board on your phone. Confirm cards have populated across `🦸 Body first`, `🍽️ Pick from these`, `☀️ Habits`, `🛠️ Projects`, etc.
+3. Set up at least the `📥 Inbox` + `🍽️ Pick from these` + Board widgets on your home screen.
 4. From the widget, tick off one daily habit you actually did today (or add a test card to Inbox).
 5. Run `/pfc-sync-trello` — counters should show what landed.
 
@@ -781,7 +778,7 @@ Then run `/pfc-onboarding reset integrations/trello-dashboard` once you've worke
 **What this gets you in daily use**
 
 - Morning: glance at the widget instead of opening the laptop to see today's focus.
-- Throughout the day: tick off habits and 2+1 tasks the moment you finish them. No "I'll log it later" debt.
+- Throughout the day: tick off habits and menu tasks the moment you finish them. No "I'll log it later" debt.
 - Anytime: voice-dictate captures into `📥 Inbox`. Process when convenient via `/pfc-trello-inbox`.
 - The repo is still canonical. The dashboard is a rendered cache. If they ever drift, `/pfc-render-trello` re-establishes the dashboard from repo state — no manual reconciliation.
 
@@ -793,7 +790,7 @@ Then run `/pfc-onboarding reset integrations/trello-dashboard` once you've worke
 ### Lesson: integrations/trmnl
 
 **What it is**
-Builds, previews and pushes a screen for a TRMNL e-ink display from your repo data (today's 2+1, the week, habits). Auth-gated: needs a TRMNL device and `TRMNL_API_KEY` in `.env` (see `docs/trmnl-plugins.md`).
+Builds, previews and pushes a screen for a TRMNL e-ink display from your repo data (today's task menu, the week, habits). Auth-gated: needs a TRMNL device and `TRMNL_API_KEY` in `.env` (see `docs/trmnl-plugins.md`).
 
 **Try it now:** `/pfc-trmnl-plugin` | **Skip:** `/pfc-onboarding skip integrations/trmnl`
 
@@ -802,7 +799,7 @@ Builds, previews and pushes a screen for a TRMNL e-ink display from your repo da
 ### Lesson: integrations/remarkable
 
 **What it is**
-Six pages on a reMarkable tablet: an inbox page for free notes, the web home page's three groups (Today, This quarter, Always), the one due review as a form, and every open task. Circle a rating, tick a habit or a 2+1 task, write a note; a server timer reads the ink every 10 minutes, saves it through the same writer the web page uses, and redraws the pages. Auth-gated: needs a tablet, the `rmapi` sign-in, Trello for notes, and a server for the timer (`docs/remarkable.md`).
+Pages on a reMarkable tablet: an inbox page for free notes, the web home page's three groups (Today, This quarter, Always), the one review up now as a form, your tasks, and one page per active project. Circle a rating, tick a habit or a menu task, write a note; a server timer reads the ink every 10 minutes, saves it through the same writer the web page uses, and redraws the pages. Auth-gated: needs a tablet, the `rmapi` sign-in, Trello for notes, and a server for the timer (`docs/remarkable.md`).
 
 **Why use it**
 The system goes where the tablet goes, and paper-like pages get used when a laptop would not be opened.
@@ -839,10 +836,10 @@ python3 automations/scripts/ai_news.py --dry-run --limit 10
 ### Lesson: integrations/daily-sync
 
 **What it is**
-A launch agent on your Mac that runs `scripts/daily-sync.sh` each morning: it pulls the cards you ticked on Trello into the repo, turns labeled emails into tasks, refreshes the calendar cache the Week surfaces read, logs calendar-derived habits, then commits and pushes. It retries hourly until one run is clean, and the web home page shows when it last ran. Off until you set `PFC_DAILY_SYNC=1` in `.env`. Auth-gated: needs Trello, and the Calendar and Gmail connectors for those steps (`docs/install/daily-sync.md`).
+A launch agent on your Mac that runs `scripts/daily-sync.sh` each morning: it pulls the cards you ticked on Trello into the repo, turns starred emails into tasks, refreshes the calendar cache the Week surfaces read, logs calendar-derived habits, then commits and pushes. It retries hourly until one run is clean, and the web home page shows when it last ran. Off until you set `PFC_DAILY_SYNC=1` in `.env`. Auth-gated: needs Trello, and the Calendar and Gmail connectors for those steps (`docs/install/daily-sync.md`).
 
 **Why use it**
-Ticks on the phone and labeled emails reach the repo every day even when you skip the check-in, so every surface starts the morning current.
+Ticks on the phone and starred emails reach the repo every day even when you skip the check-in, so every surface starts the morning current.
 
 **Try it now**
 Follow `docs/install/daily-sync.md`, then run it once by hand and read the last line of its log:
@@ -875,7 +872,7 @@ Render the board, open the `🦸 Body first` list, and read the `🤖 Brief` car
 Set `LOCAL_TZ` in `.env` to your IANA timezone (e.g. `America/New_York`, `Europe/London`). Defaults to `America/Denver` if unset. This drives every date-derivation step — get it right before you start logging.
 
 **Why use it**
-Every date the system stamps (task ids, focus picks, habit logs, day-tracking entries) is derived in your local timezone. If `LOCAL_TZ` is wrong, late-evening entries land on the wrong day.
+Every date the system stamps (task ids, task menus, habit logs, day-tracking entries) is derived in your local timezone. If `LOCAL_TZ` is wrong, late-evening entries land on the wrong day.
 
 **Try it now**
 ```
@@ -1084,7 +1081,7 @@ High-leverage edits to consider early:
 - Change the default task fields in `pfc-add-task` (e.g., add "energy required" as a field)
 - Edit `0-me/profile.md` to match your actual brain and working style
 - Update `config/habit_schema.yaml` with habits you actually want to track
-- Adjust the 2+1 logic in `pfc-evening-checkin` (plan-tomorrow step) if 2 critical + 1 bonus doesn't fit your flow
+- Change the task menu's size or rotation (`MENU_RANKED`, `MENU_BACK`, `DAYS_ON`, `DAYS_OFF` in `automations/scripts/task_menu.py`)
 
 **Try it now**
 Pick one thing that already feels off about the system. Tell Claude what you want changed and say "update the skill" or "add this rule to AGENTS.md." Watch what it does. If you don't like the result, revert with `git checkout <file>`.
@@ -1171,7 +1168,7 @@ tracking        habits                           ⚫ dismissed
 ...
 ```
 
-At the bottom, show a one-line summary: "X of 53 features tried · Y dismissed · Z not introduced"
+At the bottom, show a one-line summary: "X of 56 features tried · Y dismissed · Z not introduced"
 
 ---
 

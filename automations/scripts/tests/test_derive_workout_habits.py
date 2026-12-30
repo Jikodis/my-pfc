@@ -170,17 +170,34 @@ def test_run_writes_compact_rows_and_keeps_existing_lines_byte_for_byte(tmp_path
                      [day("2025-03-05", "STRENGTH_TRAINING"), day("2025-03-10", "WALKING"),
                       day("2025-03-12", "STRENGTH_TRAINING")],
                      [hand, spaced])
-    assert d.run(repo) is True
+    assert d.run(repo, today="2025-03-06") is True
     lines = (repo / "7-habits/_data/habits-daily.ndjson").read_text().splitlines()
     assert lines == [
         hand, spaced,
         '{"habit_id":"morning-walk","date":"2025-03-10","completed":true,"source":"health-derived"}',
         '{"habit_id":"gym-session","date":"2025-03-12","completed":true,"source":"health-derived"}',
     ]
-    assert d.run(repo) is False  # second pass: nothing to write
+    assert d.run(repo, today="2025-03-06") is False  # second pass: nothing to write
 
 
 def test_dry_run_writes_nothing(tmp_path):
     repo = make_repo(tmp_path, [day("2025-03-12", "STRENGTH_TRAINING")], [])
     assert d.run(repo, dry_run=True) is True
     assert (repo / "7-habits/_data/habits-daily.ndjson").read_text() == ""
+
+
+def test_days_the_watch_sent_nothing_are_no_data_until_yesterday(tmp_path):
+    repo = make_repo(tmp_path, [day("2025-03-10", "WALKING"), day("2025-03-11", workouts="null"),
+                                day("2025-03-12", "SWIMMING")], [])
+    d.run(repo, today="2025-03-14")
+    rows = [json.loads(l) for l in (repo / "7-habits/_data/habits-daily.ndjson").read_text().splitlines()]
+    walk = {r["date"]: r.get("skip_reason") or r["completed"] for r in rows if r["habit_id"] == "morning-walk"}
+    assert walk == {"2025-03-10": True, "2025-03-11": d.habit_kinds.NO_DATA, "2025-03-13": d.habit_kinds.NO_DATA}
+
+
+def test_a_late_sync_and_a_hand_log_both_replace_a_no_data_row():
+    skip = {"habit_id": "morning-walk", "date": "2025-03-11", "completed": False, "skipped": True,
+            "skip_reason": d.habit_kinds.NO_DATA, "source": d.SOURCE}
+    assert d.merge([skip], "morning-walk", {"2025-03-11"}, {"2025-03-11"}) == [derived("morning-walk", "2025-03-11")]
+    hand = {"habit_id": "morning-walk", "date": "2025-03-11", "completed": True, "source": "chat"}
+    assert d.merge([skip, hand], "morning-walk", set(), set(), {"2025-03-11"}) == [hand]

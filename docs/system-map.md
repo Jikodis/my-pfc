@@ -52,7 +52,7 @@ flowchart TD
 
 **The linking rule:** every object names exactly one Area (nothing floats). Upward links (Vision→Focus, Focus→Project) are optional, recorded only when real, never invented — **link to your nearest real parent, one hop up, never double-link.** The chain gives you everything above it transitively.
 
-**The Focus→Habit link is the exception: it is REQUIRED.** Every active Foundation and Pursuit declares `habits: [...]` — an ordered list of vehicle habits, first one primary. Without a vehicle a Focus cannot be measured, and an unmeasured Focus displays green forever while nothing happens. `scripts/validate.sh` fails on a vehicle-less Focus. See [`habit-mechanics.md`](habit-mechanics.md).
+**The Focus→Habit link is the exception: it is REQUIRED.** Every active Foundation and Pursuit declares `habits: [...]` (its vehicle habits), or `projects: [...]` when a project is what moves it. Without a vehicle a Focus cannot be measured, and an unmeasured Focus displays green forever while nothing happens. `scripts/validate.sh` fails on a vehicle-less Focus. See [`habit-mechanics.md`](habit-mechanics.md).
 
 ### The three intention layers — every commitment has a gauge
 
@@ -60,11 +60,11 @@ Everything you *commit to doing* (as opposed to direction or criteria) lives in 
 
 | Layer | Horizon | The commitment | The gauge |
 |---|---|---|---|
-| **Focus** | a quarter | "I'm actively on this now" | traffic light (🟢/🟡/🔴, derived from the vehicle habit's rate) |
+| **Focus** | a quarter | "I'm actively on this now" | traffic light (🟢/🟡/🔴, the average of its vehicles) |
 | **Projects** | 1–3 months | "I'm building this bounded thing" | percent complete · velocity · days idle |
 | **Habits** | a day / a month | "I do this repeatedly" | completion rate vs frequency |
 
-Above these sit Values, Areas, and Visions — criteria and direction, deliberately *ungauged* (a vision has no deadline and cannot "slip"). Below them sit tasks — execution detail, gauged only through the 2+1.
+Above these sit Values, Areas, and Visions — criteria and direction, deliberately *ungauged* (a vision has no deadline and cannot "slip"). Below them sit tasks — execution detail, ungauged: a daily menu offers a few to choose from.
 
 Two recovery surfaces read all three gauges together, so an off-track intention can't hide in a layer nobody is watching: the optional web home page's **Focuses, Projects and Habits bands**, mirrored by the TRMNL screens, Trello lists and reMarkable pages that show the same bands (the whole set, ambient; project velocity and days idle from `automations/scripts/project_gauges.py`, the one home of both rules), and the **evening check-in's back-on-track step** (one re-entry step per night, from the item's landing anchor).
 
@@ -78,11 +78,11 @@ flowchart LR
       direction TB
       D1["Evening check-in → rate + log today"]
       D2["Log daily habits"]
-      D3["Rolling reviews (≤2 due items)<br/>from the review ledger"]
-      D4["Trickle Current Focus → set tomorrow's 2+1"]
+      D3["The one review up now<br/>at most 3 rows"]
+      D4["Trickle Current Focus → look at tomorrow's task menu"]
     end
-    subgraph REV["🔁 ROLLING REVIEWS — folded into the evening"]
-      R1["Ledger drips ≤2/night · /pfc-review shows one at a time<br/>weekly · monthly · quarterly items"]
+    subgraph REV["🔁 ROLLING REVIEWS — the same one on every surface"]
+      R1["Big reviews in their windows · small ones between<br/>agent-run ones done by the daily sync"]
     end
     subgraph YEAR["🎆 YEARLY — Visions + Values"]
       Y1["Yearly check-in · big direction"]
@@ -94,8 +94,8 @@ flowchart LR
 
 | Cadence | What happens | Which layer it touches |
 |---|---|---|
-| **Daily (the evening spine)** | Evening check-in: rate + log today · log habits · rolling reviews (≤2 due) · trickle Focus · set tomorrow's 2+1 | Habits + today's Focus |
-| **Rolling reviews** | Ledger (`data/review-ledger.ndjson`) drips ≤2 due items per evening; `/pfc-review` (and the web `/review` page) shows one due review at a time as a form. Weekly items (stale-task triage, focus accuracy…), monthly (life wheel, project progress, vision activation…), quarterly (re-pick Focuses, vision brainstorm, strengths). | Focus · Visions · monthly Habits |
+| **Daily (the evening spine)** | Evening check-in: rate + log today · log habits · the one review up now · trickle Focus · look at tomorrow's task menu | Habits + today's Focus |
+| **Rolling reviews** | Ledger (`data/review-ledger.ndjson`); every surface shows the one review up now as a form of at most 3 rows. The weekly, monthly, quarterly and yearly reviews lead while their window is open ([`cadences.md`](cadences.md) § Rolling Reviews); small ones fill the rest. | Focus · Visions · monthly Habits |
 | **Yearly** | Yearly check-in · big direction | Visions + Values |
 
 Daily *reminds*; the quarterly Focus re-pick (a rolling-review item) *decides*.

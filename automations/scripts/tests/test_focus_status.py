@@ -154,7 +154,7 @@ class TestCompute(unittest.TestCase):
             "monthly_habits": [{"id": "volunteer-shift", "frequency": 2}],
         }
 
-    def test_primary_vehicle_drives_the_light_not_the_supporting_one(self):
+    def test_every_vehicle_counts_equally_in_the_light(self):
         focuses = [{
             "id": "focus-20250106-001", "title": "Sleep", "tier": "foundation",
             "impact": "high", "urgency": "high", "parked": False,
@@ -165,7 +165,8 @@ class TestCompute(unittest.TestCase):
         logs += [daily_log("no-phone-in-bedroom", d) for d in days(4, 2)]
         out = compute(focuses, logs, [], self.schema, "2025-01-31")[0]
         self.assertEqual(out["primary"]["habit_id"], "read-before-bed")
-        self.assertEqual(out["status"], "green")           # 20/28 = 71%
+        self.assertEqual(light(out["primary"]["rate"]), "green")  # 20/28 = 71%
+        self.assertEqual(out["status"], "red")                    # with 2/28, the average is 39%
         self.assertEqual(len(out["supporting"]), 1)
         self.assertEqual(light(out["supporting"][0]["rate"]), "red")
 

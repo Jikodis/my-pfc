@@ -6,11 +6,11 @@ wall — the always-visible counterpart to the Trello dashboard on the phone.
 | Plugin | Web band | Shows |
 |---|---|---|
 | `pfc-pulse` | Body first | The verdict and its light, tonight's move, three stats (slept, awake, the exercise habit today), then only the levers off target last night, worst first, with nights on target over 30; levers on target fold into a count |
-| `pfc-today` | The 2+1 | The why line, today's picks (an overdue pick carries its date), picks done, tomorrow's picks after about 6 PM, at most three rows of what needs you, and the hand-off count |
-| `pfc-habits` | Habits | "N of M daily habits logged today", the daily habits still to log, and the monthly habits on one line; logged and automatic ones fold into counts |
-| `pfc-week` | Week | Seven days from today, at most three events a day with the rest counted |
+| `pfc-today` | Pick from these | The why line, what you are on today, the menu rows with why each is there, tomorrow's menu after about 6 PM, at most three rows of what needs you, and the hand-off count |
+| `pfc-habits` | Habits | "N of M daily habits done today", every daily habit with its state (Done, Not yet, Not done, No data), the monthly count, and the one hand-rated habit of the day |
+| `pfc-week` | Week | Multi-day events as banners with their dates, then seven days from today, at most five events a day with the rest counted |
 | `pfc-focus` | Focuses | "N of M live focuses are red", the re-pick callout, then each tier's focuses not green, worst first; green and parked fold into counts |
-| `pfc-projects` | Projects | "N active, M stalled", then at most three active projects with percent, the next task and days idle; parked and on deck as one count |
+| `pfc-projects` | Projects | "N active, M stalled", then at most three active projects with percent, the next task and days idle; parked ones as one count |
 | `pfc-trends` | Trends | The last 30 days: trends not green with their reason, the green ones on one "on track" line |
 | `pfc-areas` | Areas | The plate (committed of free waking hours, with a bar), the life wheel's green count and its areas not green, worst first; household as a green count plus the rooms that need a look |
 | `pfc-values` | Values | The values in rank order and, large, the question of the day |

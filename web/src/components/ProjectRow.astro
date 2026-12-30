@@ -1,6 +1,6 @@
 ---
 /**
- * One active project on the home page's Projects band: name, days idle (red once
+ * One active project on the home page's Projects band: name (marked Critical when it is), days idle (red once
  * Python calls it stalled), percent done, the next task, and Park. A component because
  * the page shows it in the list and inside the folded line of projects stalled a long
  * time (`chronic` from `home_data.py`).
@@ -13,7 +13,7 @@ const { p } = Astro.props
 ---
 <li title={p.id}>
   <span class="project-top">
-    <strong>{p.name}</strong>
+    <span>{p.critical && <span class="tag tag-critical">Critical</span>} <strong>{p.name}</strong></span>
     {p.days_idle !== null && p.days_idle !== undefined && <span class={p.stalled ? 'overdue' : 'sub'}>{p.stalled ? 'stalled, ' : ''}idle {p.days_idle} days</span>}
   </span>
   <progress max="100" value={p.pct} aria-label={`${p.name}: ${p.pct}% done`}></progress>

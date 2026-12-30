@@ -22,6 +22,12 @@ variables:
   {
     "title": "Week",
     "date": "Sun Jan 5",
+    "banners": [
+      {
+        "title": "Family visiting",
+        "range": "Thu Jan 9 - Sat Jan 11"
+      }
+    ],
     "days": [
       {
         "label": "Today",
@@ -40,10 +46,6 @@ variables:
       {
         "label": "Mon Jan 6",
         "events": [
-          {
-            "time": "All day",
-            "title": "Office closed"
-          },
           {
             "time": "10:00 AM",
             "title": "Dentist"
@@ -65,9 +67,17 @@ variables:
           {
             "time": "3:00 PM",
             "title": "Project review"
+          },
+          {
+            "time": "5:30 PM",
+            "title": "Pick up groceries on the way home"
+          },
+          {
+            "time": "7:00 PM",
+            "title": "Choir rehearsal"
           }
         ],
-        "more": 2
+        "more": 0
       },
       {
         "label": "Wed Jan 8",

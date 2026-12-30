@@ -1,29 +1,25 @@
-# Schema for data/review-ledger.ndjson — the Rolling Reviews ledger.
+# Schema for data/review-ledger.ndjson, the rolling reviews ledger.
 #
-# One record per review item. The weekly / monthly / quarterly review work that
-# used to live in separate batch check-in rituals now lives here and drips
-# through the evening check-in (≤2 due items per night) or one at a time via
-# /pfc-review.
-#
-# An item is a *candidate* once  today - last_done >= cadence_days.
-# Each candidate is then filtered through a per-id **gate** defined in
-# pfc-evening-checkin Step 3c — a small check that returns a reason string only
-# when there is genuinely something to act on. A due-but-empty-gate item
-# silently passes (not shown, not stamped) and re-checks the next night.
-#
-# The seed ships every item with last_done "2000-01-01" — a far-past sentinel
-# meaning "never reviewed." Everything is due on day one; the ≤2/night cap keeps
-# that from becoming a wall of reviews, and each item's real cadence starts the
-# first time you engage with it.
+# One record per review. automations/scripts/review_forms.py picks the one review every
+# surface shows and builds its form (its docstring has the rules); /pfc-review applies the
+# answers. The seed ships every row with last_done "2000-01-01", which means never done.
 
 required_fields:
-  - id            # stable slug mapped to a gate in pfc-evening-checkin Step 3c
-  - label         # human-readable name shown in chat
-  - tier          # weekly | monthly | quarterly
-  - cadence_days  # minimum days between surfacings (int > 0; 7 / 30 / 90)
-  - last_done     # YYYY-MM-DD it was last surfaced-and-engaged
+  - id            # stable slug; review_forms.build_form has a form for each
+  - label         # human-readable name
+  - tier          # weekly | monthly | quarterly | yearly
+  - cadence_days  # minimum days between sittings (int > 0)
+  - last_done     # YYYY-MM-DD, "2000-01-01" for never; only pfc-usage-audit reads how late a review is
+  - mode          # sample | full | agent
 optional_fields:
-  - seen          # row ids answered so far when a review had more rows than one form holds; cleared when stamped
-  - weekday_hint  # 0=Mon..6=Sun soft ordering preference, or null
+  - part_of       # the big review this is a part of: shown only while that window is open
+  - part          # its place in that review, from 1
+  - seen          # row ids already asked this round
+  - flag          # one sentence from an agent-run review that needs the user; no dollar amounts; cleared by a stamp
+  - failed_on     # days an agent-run review could not run; the 3rd leaves a flag; cleared by a stamp
+  - missed        # first days of the windows that closed with this part unanswered
+  - held          # not-moving only: its last sitting held a new offer back (low sleep), so the next one does not
 enums:
-  tier: [weekly, monthly, quarterly]
+  tier: [weekly, monthly, quarterly, yearly]
+  part_of: [weekly, monthly, quarterly, yearly]
+  mode: [sample, full, agent]

@@ -22,8 +22,8 @@ Verify the machinery and docs are clean, accurate, and coherent. Fix trivial dri
 | **Tool-usage contradictions** | No doc recommends a tool that AGENTS.md forbids (e.g. `sed`/`echo >>` on NDJSON) |
 | **Deprecated vocabulary** | No doc still references deleted files or removed concepts |
 | **Env-var coverage** | Every var declared in `.env.example` is referenced by at least one script or skill; vars referenced in scripts/skills exist in `.env.example`. `.env` populating is informational only — never a failure. |
-| **pfc-revive plumbing** | `data/revive-events.ndjson` exists and parses (validator §13); `config/revive_event_schema.yaml` exists; `automations/scripts/revive_watchlist.py` exists and runs cleanly against the live repo; integration references intact — `pfc-evening-checkin` SKILL.md cites `revive_watchlist.py` (the `stale-task-triage` gate in Step 3c) and `pfc-revive` (the owning-skill map), `pfc-review` SKILL.md cites `revive_watchlist.py` (the `stale-task-triage` form's rows), AGENTS.md mentions `pfc-revive` |
-| **Rolling-review wiring** | Every id in `data/review-ledger.ndjson` has a `case` branch in the `gate()` block of `pfc-evening-checkin` Step 3c, a row in that step's owning-skill map, AND a row in the form table of `pfc-review` — and none of the three names an id the ledger doesn't have. A ledger id with no gate never surfaces, a gate with no ledger id is dead code, a surfaced id with no map row leaves the user with no next step, and a review with no form row cannot be done one at a time |
+| **pfc-revive plumbing** | `data/revive-events.ndjson` exists and parses (validator §13); `config/revive_event_schema.yaml` exists; `automations/scripts/revive_watchlist.py` exists and runs cleanly against the live repo; integration references intact — `review_forms.py` uses `revive_watchlist` (the `stale-task-triage` form's rows), `pfc-review` SKILL.md cites `pfc-revive` (what a Drop does), AGENTS.md mentions `pfc-revive` |
+| **Rolling-review wiring** | Every id in `data/review-ledger.ndjson` has a form in `review_forms.build_form` and a row in `/pfc-review`'s apply table, and the table names no id the ledger does not have. Every big review's parts are numbered 1 to N |
 | **Current Focus plumbing** | `4-focus/_data/focus.ndjson` parses (validator §14); `config/focus_schema.yaml` + `config/focus.yaml` exist; the pursuit cap in `config/focus.yaml` matches the cap the validator and `automations/scripts/trello_render.py` enforce; `4-focus/README.md` + `4-focus/AGENTS.md` both present |
 | **Front-of-Mind plumbing** | `data/grounding.ndjson` parses (validator §16); `config/grounding_schema.yaml` exists; the `soft_cap.active_records` value in the schema matches `GROUNDING_CAP` in `automations/scripts/trello_render.py` |
 | **TRMNL plumbing** | Every folder under `trmnl/` (except `bin/`) has `.trmnlp.yml` + `src/settings.yml` + `src/full.liquid`; every plugin folder has a matching key in `BUILDERS` in `automations/scripts/trmnl_push.py` and vice versa (a folder with no builder never updates its screen; a builder with no folder is dead code); every plugin appears in the tables in `docs/trmnl-plugins.md` and `trmnl/README.md`; no `_build/` output is tracked by git; no `polling_url:` / `polling_headers:` **key** appears in any `src/settings.yml` (the header carries a bearer token and `trmnlp push` would round-trip it into the repo); `TRMNL_SERVE_TOKEN` is declared in `.env.example`; `.claude/settings.json` still declares the `trmnl` plugin under both `extraKnownMarketplaces` and `enabledPlugins`; framework hard rules hold in `trmnl/**/*.liquid` (no `style="`, no `<style>`, no emoji, no `usetrmnl.com` URLs); `data/calendar-cache.json` (when present) parses and has `fetched_at` + `events` |
@@ -49,7 +49,7 @@ Verify the machinery and docs are clean, accurate, and coherent. Fix trivial dri
      <(jq -r '.id' 5-projects/_data/projects.ndjson | sort -u)
 
    # Daily-focus task ids that don't exist in tasks.ndjson (live or archive)
-   jq -r '.critical[]?, .bonus // empty' 6-tasks/_data/daily-focus.ndjson | sort -u > /tmp/focus-ids
+   jq -r '(.menu, .back, .chosen, .skipped, .critical)[]?, (.bonus // empty)' 6-tasks/_data/daily-focus.ndjson | sort -u > /tmp/focus-ids
    jq -r '.id' 6-tasks/_data/tasks.ndjson 6-tasks/_data/tasks-archive.ndjson | sort -u > /tmp/task-ids
    comm -23 /tmp/focus-ids /tmp/task-ids
 
@@ -250,9 +250,9 @@ Verify the machinery and docs are clean, accurate, and coherent. Fix trivial dri
      | Old | New | Why |
      |---|---|---|
      | `pfc-morning-checkin` | — | Deleted. The daily spine is `pfc-evening-checkin`; there is no morning ritual. |
-     | `pfc-weekly-checkin` | `pfc-evening-checkin` Step 3c + `/pfc-review` | Deleted. Weekly review work became rolling-ledger items that drip ≤2 per evening. |
-     | `pfc-monthly-checkin` | `pfc-evening-checkin` Step 3c + `/pfc-review` | Deleted. Same ledger; monthly-cadence items. |
-     | `📧 Email Priorities` (Trello list) | email→task pipeline | Replaced. Labeled inbox emails auto-create tasks via `pfc-email-triage` Step 0; there is no rendered email list. |
+     | `pfc-weekly-checkin` | `/pfc-review` | Deleted. Weekly review work became rolling-ledger items. |
+     | `pfc-monthly-checkin` | `/pfc-review` | Deleted. Same ledger; monthly-cadence items. |
+     | `📧 Email Priorities` (Trello list) | email→task pipeline | Replaced. Starred inbox emails auto-create tasks via `pfc-email-triage` Step 0; there is no rendered email list. |
      | `passion-brainstorm` | `3-visions/_data/vision-brainstorm.ndjson` + `/pfc-vision-brainstorm` | Renamed. The markdown file is gone; the exercise is a skill writing NDJSON. |
      | `daily_pulse` (module) | `pulse` (`automations/scripts/pulse.py`) | Renamed. Any `import daily_pulse` / `from daily_pulse` is dead. |
      | ✅ calendar completion-sync | Trello Mark Complete + `/pfc-sync-trello` | Retired. Focus completion is never inferred from a calendar-event title marker. |
@@ -329,22 +329,14 @@ Verify the machinery and docs are clean, accurate, and coherent. Fix trivial dri
      echo "revive_watchlist.py:MISSING"
    fi
 
-   # (d) Integration references intact. The watchlist is wired into the evening
-   #     check-in twice (the `stale-task-triage` gate calls the script, and the
-   #     owning-skill map points the user at /pfc-revive), and /pfc-review builds
-   #     the stale-task-triage form's rows from it. All of these must survive.
-   grep -q 'revive_watchlist\.py' .agents/skills/pfc-evening-checkin/SKILL.md \
-     && echo "evening-checkin→revive_watchlist.py:OK" \
-     || echo "evening-checkin→revive_watchlist.py:MISSING"
-   grep -q 'pfc-revive' .agents/skills/pfc-evening-checkin/SKILL.md \
-     && echo "evening-checkin→pfc-revive:OK" \
-     || echo "evening-checkin→pfc-revive:MISSING"
-   grep -q 'revive_watchlist\.py' .agents/skills/pfc-review/SKILL.md \
-     && echo "review→revive_watchlist.py:OK" \
-     || echo "review→revive_watchlist.py:MISSING"
-   grep -q 'pfc-evening-checkin' .agents/skills/pfc-review/SKILL.md \
-     && echo "review→evening-checkin(gate delegation):OK" \
-     || echo "review→evening-checkin(gate delegation):MISSING"
+   # (d) Integration references intact: the stale-task-triage form's rows come from the
+   #     watchlist, and /pfc-review's apply table points drops at /pfc-revive.
+   grep -q 'revive_watchlist' automations/scripts/review_forms.py \
+     && echo "review_forms→revive_watchlist:OK" \
+     || echo "review_forms→revive_watchlist:MISSING"
+   grep -q 'pfc-revive' .agents/skills/pfc-review/SKILL.md \
+     && echo "review→pfc-revive:OK" \
+     || echo "review→pfc-revive:MISSING"
    grep -q 'pfc-revive' AGENTS.md \
      && echo "AGENTS.md→pfc-revive:OK" \
      || echo "AGENTS.md→pfc-revive:MISSING"
@@ -352,63 +344,48 @@ Verify the machinery and docs are clean, accurate, and coherent. Fix trivial dri
 
    Any `MISSING` / `PARSE-FAIL` / `RUN-FAIL` → 🔴 in the report. The script-run check (c) is the load-bearing one — a passing parse doesn't catch broken jq filters inside the script.
 
-7. **Rolling-review wiring (three-way drift check):**
-
-   Every review-ledger id needs a gate (or it can never surface), a map row (or a surfaced item has no next step), and a row in `/pfc-review`'s form table (or it cannot be done as a form). Every gate, map row and form row needs a ledger id (or it's dead code). Compare all four sets.
+7. **Rolling-review wiring:**
 
    ```bash
-   CHK=.agents/skills/pfc-evening-checkin/SKILL.md
-
-   # (a) ids in the ledger
    jq -r '.id' data/review-ledger.ndjson | sort -u > /tmp/ledger-ids
-
-   # (b) ids with a `case` branch in the gate() block — one branch may list
-   #     several ids separated by |, so split on that too.
-   awk '/^gate\(\)/{f=1;next} f && /^\}/{f=0} f' "$CHK" \
-     | grep -oE '^[[:space:]]*[a-z][a-z0-9|-]*\)' \
-     | tr -d ' )' | tr '|' '\n' | sort -u > /tmp/gate-ids
-
-   # (c) ids with a row in the owning-skill map (leading `| \`id\` |` cells)
-   grep -oE '^\| `[a-z][a-z0-9-]*` \|' "$CHK" | tr -d '|` ' | sort -u > /tmp/map-ids
-
-   echo "--- ledger ids with no gate (can never surface) ---"; comm -23 /tmp/ledger-ids /tmp/gate-ids
-   echo "--- gate ids not in the ledger (dead code) ---";      comm -13 /tmp/ledger-ids /tmp/gate-ids
-   echo "--- ledger ids with no map row (no next step) ---";   comm -23 /tmp/ledger-ids /tmp/map-ids
-   echo "--- map rows not in the ledger (dead row) ---";       comm -13 /tmp/ledger-ids /tmp/map-ids
-
-   # (d) ids with a row in /pfc-review's form table (same leading-cell shape; one
-   #     row may list several ids separated by ", ")
-   grep -E '^\| `[a-z][a-z0-9-]*`' .agents/skills/pfc-review/SKILL.md | cut -d'|' -f2 \
+   # Ids in the apply table's leading cells (one row may list several).
+   awk '/^## Mode B/{f=1} /^## Mode C/{f=0} f' .agents/skills/pfc-review/SKILL.md | grep -E '^\| `[a-z]' | cut -d'|' -f2 \
      | grep -oE '`[a-z][a-z0-9-]*`' | tr -d '`' | sort -u > /tmp/form-ids
-   echo "--- ledger ids with no form row (no form to show) ---"; comm -23 /tmp/ledger-ids /tmp/form-ids
-   echo "--- form rows not in the ledger (dead row) ---";          comm -13 /tmp/ledger-ids /tmp/form-ids
+   echo "--- ledger ids with no apply row ---"; comm -23 /tmp/ledger-ids /tmp/form-ids
+   echo "--- apply rows not in the ledger ---"; comm -13 /tmp/ledger-ids /tmp/form-ids
+   echo "--- big reviews whose parts are not 1..N ---"
+   jq -s -r '[.[] | select(.part_of)] | group_by(.part_of)[] | select((map(.part) | sort) != [range(1; length + 1)]) | .[0].part_of' data/review-ledger.ndjson
+   python3 -m pytest -q automations/scripts/tests/test_review_forms.py 2>&1 | tail -1   # every id has a form
+   grep -rnE 'reviews due:|days overdue' automations/scripts/trello_home.py automations/scripts/trmnl_home.py web/src/components/ReviewForm.astro \
+     && echo "review:LATENESS-SHOWN" || echo "review:no-lateness:OK"
    ```
 
-   Any non-empty list → 🟡, except "ledger ids with no gate," which is 🔴: that item silently never runs, and nothing else in the system notices. Fix by adding the missing branch/row, or by removing the ledger entry if the review is genuinely retired.
-
-   `/pfc-review` runs the same ledger one review at a time, as a form. It owns the form table (rows, options, and what each answer writes) but deliberately **no** copy of the gate table or the owning-skill map: it re-reads both from the evening check-in each run. Confirm that delegation is intact and that no second gate has crept in:
-
-   ```bash
-   REV=.agents/skills/pfc-review/SKILL.md
-   grep -q 'data/review-ledger\.ndjson' "$REV" && echo "review→ledger:OK" || echo "review→ledger:MISSING"
-   grep -q 'pfc-evening-checkin' "$REV"       && echo "review→gate-source:OK" || echo "review→gate-source:MISSING"
-   grep -qE '^gate\(\)' "$REV" \
-     && echo "review:DUPLICATE-GATE (a second gate() definition will drift from Step 3c)" \
-     || echo "review:no-duplicate-gate:OK"
-   ```
+   Any non-empty list → 🟡. Fix by adding the missing row, or by removing the ledger entry if the review is retired.
 
 7b. **Focus vehicles + habit ramps** (see [`docs/habit-mechanics.md`](../../../docs/habit-mechanics.md)):
 
    ```bash
-   # (a) Every active non-consuming focus declares ≥1 vehicle habit, and every
+   # (a) Every active non-consuming focus declares ≥1 vehicle (habit or project), and every
    #     vehicle id resolves. This echoes the validator check on purpose — the
    #     validator guards the DATA, this guards against schema-side drift.
    DECLARED=$(awk '/^(daily|monthly)_habits:/{f=1;next} /^[a-z_]+:/{f=0} f && /^  - id:/{print $3}' \
      config/habit_schema.yaml | tr -d '"' | sort -u)
-   jq -r 'select(.retired_date==null and .tier!="consuming" and ((.habits//[])|length)==0)
+   jq -r 'select(.retired_date==null and .tier!="consuming" and .parked!=true and (((.habits//[])+(.projects//[]))|length)==0)
           | "focus_no_vehicle:\(.title)"' 4-focus/_data/focus.ndjson
    jq -r 'select(.retired_date==null) | .habits[]?' 4-focus/_data/focus.ndjson | sort -u \
      | comm -23 - <(echo "$DECLARED") | sed 's/^/focus_unknown_vehicle:/'
+
+   # (a2) Slots: no slot overfull, resting focuses parked; what-works items resolve.
+   python3 automations/scripts/focus_slots.py >/dev/null || echo "focus_slot_overfull"
+   python3 automations/scripts/not_moving.py --candidates >/dev/null || echo "not_moving_failed"
+   jq -r '.item // empty' data/what-works.ndjson 2>/dev/null | sort -u | while IFS=: read -r kind id; do
+     case "$kind" in
+       focus)   grep -q "\"id\":\"$id\"" 4-focus/_data/focus.ndjson || echo "what_works_dangling:$kind:$id" ;;
+       project) grep -q "\"id\":\"$id\"" 5-projects/_data/projects.ndjson || echo "what_works_dangling:$kind:$id" ;;
+       habit)   grep -q "id: $id" config/habit_schema.yaml || echo "what_works_dangling:$kind:$id" ;;
+       feature) grep -q "(\"$id\"" automations/scripts/feature_use.py || echo "what_works_dangling:$kind:$id" ;;
+     esac
+   done
 
    # (b) Every ramp block satisfies starter <= frequency <= target.
    python3 - <<'PY_RAMP'
@@ -502,10 +479,9 @@ Verify the machinery and docs are clean, accurate, and coherent. Fix trivial dri
 8b. **Web UI plumbing** (skip when `web/` is absent):
 
    ```bash
-   # The twelve writer actions: web_write.py and the routes in web/src/pages/api/write/
-   # agree on the same set. Two actions are CLI-only on purpose and have no route:
-   # drop-pick (the reMarkable swap box) and review-seen (review_forms.py --finish).
-   writer=$(grep -oE '"[a-z]+-[a-z]+": \((TASK_ID|HABIT_ID|FOCUS_ID|DAY|RATING_KEY|GROUND_ID|PROJECT_ID)' automations/scripts/web_write.py | cut -d'"' -f2 | grep -vxE 'drop-pick|review-seen' | sort -u)
+   # The fourteen button actions: web_write.py and the routes in web/src/pages/api/write/
+   # agree on the same set. store-menu and the review-* actions are for scripts and have no route.
+   writer=$(grep -oE '"[a-z]+(-[a-z]+)*": \((TASK_ID|HABIT_ID|FOCUS_ID|DAY|RATING_KEY|GROUND_ID|PROJECT_ID)' automations/scripts/web_write.py | cut -d'"' -f2 | grep -vxE 'store-menu|review-[a-z]+' | sort -u)
    routes=$(ls web/src/pages/api/write | sed 's/\.ts$//' | sort -u)
    [ "$writer" = "$routes" ] && echo "web_write_actions:OK" || echo "web_write_actions:FAIL"
 
@@ -517,7 +493,7 @@ Verify the machinery and docs are clean, accurate, and coherent. Fix trivial dri
    { [ "$code" = 2 ] && echo "$out" | grep -q '"ok": false' && [ "$(git status --porcelain)" = "$before" ]; } \
      && echo "web_write_dry_run:OK" || echo "web_write_dry_run:FAIL"
 
-   # Every ledger review has a form and a home-page pointer.
+   # Every ledger review has a form.
    python3 -m pytest -q automations/scripts/tests/test_review_forms.py automations/scripts/tests/test_web_write.py \
      automations/scripts/tests/test_home_data.py >/dev/null && echo "web_python_tests:OK" || echo "web_python_tests:FAIL"
    ```

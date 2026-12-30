@@ -5,7 +5,11 @@ description: Run the yearly check-in workflow. Use when the user says "yearly ch
 
 # Yearly Check-in
 
-Reviews the most recently completed calendar year. Run early in the new year (any time in January is normal).
+Reviews the most recently completed calendar year. **The questions come in five short parts** (looking back, values, life areas, visions, the year ahead), one at a time on every surface, January 16 to February 5 (`YEARLY` in `automations/scripts/review_forms.py`). `/pfc-review` applies the answers and puts the user's words in `notes/yearly/<year>.md`.
+
+- **The user asks for the yearly review in chat:** run the next unanswered part, `review_forms.py --id <part id>`, with `/pfc-review` Mode A, and offer the next one after it.
+- **After the last part** (`yearly-direction`): do Steps 0 to 3 and 10 to 12 from the data, keep every word the user wrote, and ask nothing.
+- **The user wants it all in one sitting:** every step below, skipping questions already answered in the note. Then stamp the five parts (`web_write.py stamp-review <id>`).
 
 ---
 
@@ -61,7 +65,7 @@ Read a sampling of daily notes plus any archival monthly notes that exist, and p
 - **Trend analysis** — full-year statistical pass (`/pfc-analyze-trends`).
 - **Values / findings alignment** — cross-check active findings and project `values` links against the year.
 
-The owning-skill map in `pfc-evening-checkin` Step 3c section 2 is the canonical list of review passes and the skill that owns each. Skip any cadence-stamping and the monthly-only reflection questions — the yearly reflection in Step 9 replaces them. This check-in produces its own summary and commit.
+The apply table in `/pfc-review` is the list of review passes and the skill that owns each. Skip any cadence-stamping and the monthly-only reflection questions — the yearly reflection in Step 9 replaces them. This check-in produces its own summary and commit.
 
 ---
 
@@ -126,7 +130,7 @@ Ask the user:
 
 ## Step 10 — Generate yearly summary
 
-Write a markdown file at `notes/yearly/${REVIEWED_YEAR}.md` with sections:
+Write `notes/yearly/${REVIEWED_YEAR}.md`, or add to it when the parts already hold answers, with sections:
 - Overview (one paragraph)
 - Numbers (tasks completed, day-rating average, habit rates)
 - Project progress (full year arc)

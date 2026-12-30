@@ -29,7 +29,9 @@ export type Project = {
   id: string; name: string; active: boolean; excitement?: Level; impact?: Level; urgency?: Level; area: string
   values: string[]; total_parts: number; completed_parts: number; estimated_months?: number | null; vision?: string | null
   created: string; deadline?: string | null
-  status?: 'active' | 'on-deck' | 'parked' | 'done' | 'dropped'
+  status?: 'active' | 'parked' | 'done' | 'dropped'
+  /** At most two, both active; listed first everywhere. */
+  critical?: boolean
   description?: string
   goal?: string
   notes?: string
@@ -46,6 +48,9 @@ export type Project = {
 export type FocusItem = {
   id: string; tier: 'foundation' | 'pursuit' | 'consuming'; area: string; title: string; status: 'green' | 'yellow' | 'red'
   quarter: string; landing?: string | null; habits?: string[]; impact: Level; urgency: Level; parked?: boolean; retired_date?: string | null
+  /** The slot a pursuit holds, and the dates of its turn (config/focus.yaml, `focus_slots.py`). */
+  slot?: string | null; slot_since?: string | null; turn_ends?: string | null; rests_until?: string | null; stayed_until?: string
+  projects?: string[]
   created?: string
   /** The one parent this focus links to, one hop up: a vision or a habit. */
   link?: { type: string; ref: string } | null
@@ -54,8 +59,11 @@ export type FocusItem = {
   notes?: string | null
 }
 
+/** One day's task menu. Records from before the menu hold `critical`, `bonus` and `completed` instead. */
 export type DailyFocus = {
-  date: string; critical: string[]; bonus?: string | null; completed: string[]; bonus_completed?: boolean
+  date: string
+  menu?: string[]; back?: string[]; chosen?: string[]; skipped?: string[]
+  critical?: string[]; bonus?: string | null; completed?: string[]; bonus_completed?: boolean
   project?: string
   project_completed?: boolean
   /** Calendar slots that an older per-task scheduling run wrote, keyed by task id. */

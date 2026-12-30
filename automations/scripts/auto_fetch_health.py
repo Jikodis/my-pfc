@@ -106,12 +106,18 @@ def apply_real_duration(health, date_str):
     return health
 
 
-def derive_habits():
-    """Mirror the health data into the habit log. Non-blocking.
+HABITS_DAILY = "7-habits/_data/habits-daily.ndjson"
 
-    Must run AFTER the qqrt recompute: the sleep deriver reads `qqrt.timing`.
-    The workout deriver sweeps every day, so a session that syncs late is
-    caught by whichever fetch brings it in."""
+
+def derive_habits():
+    """Mirror the health data into the habit log. True when the log changed.
+
+    Runs on every pass, including one that fetched nothing: a day the watch was off
+    has no record to change, and its `No data` rows should not wait for a later fetch.
+    Must run AFTER the qqrt recompute: the sleep deriver reads `qqrt.timing`. Each
+    deriver is non-blocking."""
+    path = REPO_ROOT / HABITS_DAILY
+    before = path.read_bytes() if path.exists() else b""
     try:
         import derive_sleep_habit
         derive_sleep_habit.main([])
@@ -122,6 +128,7 @@ def derive_habits():
         derive_workout_habits.run(REPO_ROOT)
     except Exception as e:  # noqa: BLE001
         print(f"  workout-habit derive failed (non-blocking): {e}", file=sys.stderr)
+    return (path.read_bytes() if path.exists() else b"") != before
 
 
 def _git(*args):
@@ -148,20 +155,31 @@ def recompute_qqrt():
         print(f"  qqrt recompute failed (non-blocking): {e}", file=sys.stderr)
 
 
-def git_commit_and_push(date_str, raw_path=None):
+def git_commit_and_push(date_str, raw_path=None, paths=None, message=None):
     # habits-daily.ndjson is committed with the day record because the derived
     # habit rows come from the health data in the same run; committing the day
     # record without them would leave the habit log behind on every fetch.
-    add = ["add", "data/day-tracking.ndjson"]
-    if (REPO_ROOT / "7-habits/_data/habits-daily.ndjson").exists():
-        add.append("7-habits/_data/habits-daily.ndjson")
+    # Committed by path, so nothing else staged in the clone rides along.
+    if paths is None:
+        paths = ["data/day-tracking.ndjson"]
+        if (REPO_ROOT / HABITS_DAILY).exists():
+            paths.append(HABITS_DAILY)
     if raw_path is not None:
-        add.append(str(raw_path.relative_to(REPO_ROOT)))
-    for args in (add, ["commit", "-m", f"track: auto-fetch health {date_str}"], ["push"]):
+        paths.append(str(raw_path.relative_to(REPO_ROOT)))
+    message = message or f"track: auto-fetch health {date_str}"
+    for args in (["add", "--", *paths], ["commit", "-m", message, "--", *paths], ["push"]):
         r = _git(*args)
         if r.returncode != 0:
             print(f"git {' '.join(args)} failed: {r.stderr}", file=sys.stderr)
             sys.exit(1)
+
+
+def habits_only(date_str):
+    """A pass that leaves the day record as it is still runs the derivers, and commits the
+    habit log alone when they changed it."""
+    if derive_habits():
+        git_commit_and_push(date_str, paths=[HABITS_DAILY], message=f"habit: wearable log {date_str}")
+        print("  Habit log changed (sleep / workout rows); committed and pushed.")
 
 
 def main():
@@ -172,6 +190,7 @@ def main():
     health = fetch_health(access_token, date_str)
     if health is None:
         print("  No data returned from Google Health — nothing to log.")
+        habits_only(date_str)
         return
 
     print(f"  sleep={health.get('sleep_hours')}h  "
@@ -194,6 +213,7 @@ def main():
         # a capture lands after local midnight).
         print("  health field already matches — no change.")
         if raw_path is None:
+            habits_only(date_str)
             return
         # The raw archive of a day still in progress grows on every pass, so
         # committing each refresh would make a commit on every retry. Put the
@@ -201,7 +221,9 @@ def main():
         # captures the whole day and is committed as the final copy.
         if day_in_progress(date_str) and restore_committed(str(raw_path.relative_to(REPO_ROOT))):
             print("  Raw archive is a partial snapshot of a day in progress; not committed.")
+            habits_only(date_str)
             return
+        derive_habits()
         git_commit_and_push(date_str, raw_path)
         print("  Raw archive refreshed, committed and pushed.")
         return

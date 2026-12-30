@@ -47,10 +47,13 @@ def _timeout() -> int:
         return DEFAULT_TIMEOUT_SECONDS
 
 
-def _run(command: list[str], log_path: Path) -> int:
-    """Run the command in its own process group; past the timeout, kill the group."""
+def _run(command: list[str], log_path: Path, lock_path: Path) -> int:
+    """Run the command in its own process group; past the timeout, kill the group.
+    `PFC_WRITE_LOCK_HELD` names the lock for it, so a web_write.py it starts does not
+    refuse as busy over a lock its own parent holds."""
     limit = _timeout()
-    child = subprocess.Popen(command, start_new_session=True)
+    child = subprocess.Popen(command, start_new_session=True,
+                             env={**os.environ, "PFC_WRITE_LOCK_HELD": str(lock_path.resolve())})
     try:
         return child.wait(timeout=limit)
     except subprocess.TimeoutExpired:
@@ -99,7 +102,7 @@ def main(argv: list[str]) -> int:
         except BlockingIOError:
             _log(log_path, "write lock busy, skipped")
             return 0
-        return _run(command, log_path)
+        return _run(command, log_path, lock_path)
 
 
 if __name__ == "__main__":

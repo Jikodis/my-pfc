@@ -16,7 +16,7 @@ Cross-cutting system documentation. If you're trying to understand how the PFC s
 | [`workflows.md`](workflows.md) | Flow diagrams: values to tasks, the evening spine, rolling reviews, hypothesis testing |
 | [`trello-dashboard.md`](trello-dashboard.md) | Trello board reference: every list, the render triggers, the card conventions |
 | [`trmnl-plugins.md`](trmnl-plugins.md) | TRMNL e-ink dashboard — which repo data feeds which screen, transports, deploy loop |
-| [`remarkable.md`](remarkable.md) | Optional reMarkable pages: the home page, the due review and the task list on a tablet, and how the server timer reads the ink |
+| [`remarkable.md`](remarkable.md) | Optional reMarkable pages: the home page, the review and the task pages on a tablet, and how the server timer reads the ink |
 | [`ai-news.md`](ai-news.md) | Optional AI News: filtered posts from AI blogs as reMarkable EPUBs and a private podcast feed |
 | [`habit-mechanics.md`](habit-mechanics.md) | How habits start, recover and retire: the ramp, never miss twice, habits that log themselves |
 | [`ideas.md`](ideas.md) | Backlog of ideas for the system itself (skills, automations, surfaces), not life tasks |

@@ -1,8 +1,9 @@
 <div class="layout layout--col layout--top">
   <div class="col gap--small stretch-x">
     <span class="value value--large">{{ logged }} of {{ count }}</span>
-    <span class="label">daily habits logged today</span>
-    <span class="label" data-clamp="2">{% for r in todo %}{{ r.title }}{% unless forloop.last %}, {% endunless %}{% endfor %}</span>
+    <span class="label">daily habits done today</span>
+    <span class="label" data-clamp="2">{% for r in rows %}{{ r.title }}: {{ r.state }}{% unless forloop.last %}, {% endunless %}{% endfor %}</span>
+    {% if hand %}<span class="label" data-clamp="1">{% if hand.has_light %}{% render "status_shape", status: hand.status %} {% endif %}{{ hand.title }}</span>{% endif %}
   </div>
 </div>
 

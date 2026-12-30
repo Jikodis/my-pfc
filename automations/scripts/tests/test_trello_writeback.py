@@ -21,13 +21,13 @@ class TestPollCompleted(unittest.TestCase):
     def test_returns_only_due_complete_in_interactive_lists(self, mock_lists, mock_cards):
         from trello_writeback import poll_completed_cards
         mock_lists.return_value = [
-            {"id": "L_2plus1", "name": "✅ The 2+1", "closed": False},
+            {"id": "L_menu", "name": "🍽️ Pick from these", "closed": False},
             {"id": "L_actions", "name": "✅ Tasks", "closed": False},
             {"id": "L_values", "name": "💎 Values", "closed": False},
             {"id": "L_inbox", "name": "📥 Inbox", "closed": False},
         ]
         mock_cards.return_value = [
-            _card("c1", id_list="L_2plus1", due_complete=True, desc="---\npfc-id: task-1\npfc-type: task\n---\n\nb"),
+            _card("c1", id_list="L_menu", due_complete=True, desc="---\npfc-id: task-1\npfc-type: task\n---\n\nb"),
             _card("c2", id_list="L_actions", due_complete=True, desc="---\npfc-id: task-2\npfc-type: task\n---\n\nb"),
             _card("c3", id_list="L_actions", due_complete=False, desc="---\npfc-id: task-3\npfc-type: task\n---\n\nb"),
             # Card on read-only list with dueComplete — must be ignored.
@@ -119,40 +119,14 @@ class TestCompleteTaskFromCard(unittest.TestCase):
 
     def _complete(self, pfc_id="task-1", date_completed="2025-05-11T18:00:00.000Z"):
         from trello_writeback import complete_task_from_card
-        card = {"pfc_id": pfc_id, "pfc_type": "task", "list_name": "✅ The 2+1",
+        card = {"pfc_id": pfc_id, "pfc_type": "task", "list_name": "🍽️ Pick from these",
                 "trello_card_id": "c1", "card_name": "X", "date_completed": date_completed}
         return complete_task_from_card("K", "T", card, tasks_path=self.tasks_path, events_path=self.events_path)
 
     @patch("trello_writeback.archive_card")
-    def test_a_critical_pick_is_ticked_on_the_day_the_card_was_checked(self, mock_archive):
-        self._focus({"date": "2025-05-10", "critical": ["task-1"], "bonus": None, "completed": [], "bonus_completed": False},
-                    {"date": "2025-05-11", "critical": ["task-1", "task-3"], "bonus": None, "completed": ["task-3"],
-                     "bonus_completed": False})
-        # Checked at noon on 5/10 local, synced any time later.
-        self.assertEqual(self._complete(), "completed")
-        days = [json.loads(l) for l in self.focus_path.read_text().splitlines()]
-        self.assertEqual(days[0]["completed"], [])
-        self.assertEqual(days[1]["completed"], ["task-3", "task-1"])
-
-    @patch("trello_writeback.archive_card")
-    def test_a_bonus_pick_sets_bonus_completed(self, mock_archive):
-        self._focus({"date": "2025-05-11", "critical": ["task-3"], "bonus": "task-1", "completed": [],
-                     "bonus_completed": False})
-        self._complete()
-        day = json.loads(self.focus_path.read_text().splitlines()[0])
-        self.assertIs(day["bonus_completed"], True)
-
-    @patch("trello_writeback.archive_card")
-    def test_a_task_not_in_the_days_picks_leaves_the_file_alone(self, mock_archive):
-        text = self._focus({"date": "2025-05-11", "critical": ["task-3"], "bonus": None, "completed": [],
-                            "bonus_completed": False})
-        self.assertEqual(self._complete(), "completed")
-        self.assertEqual(self.focus_path.read_text(), text)
-
-    @patch("trello_writeback.archive_card")
-    def test_a_day_with_no_record_leaves_the_file_alone(self, mock_archive):
-        text = self._focus({"date": "2025-05-10", "critical": ["task-1"], "bonus": None, "completed": [],
-                            "bonus_completed": False})
+    def test_a_menu_card_ticked_never_edits_the_menu_record(self, mock_archive):
+        # The task event says it was done; the record keeps what was offered and chosen.
+        text = self._focus({"date": "2025-05-11", "menu": ["task-1"], "back": [], "chosen": ["task-1"], "skipped": []})
         self.assertEqual(self._complete(), "completed")
         self.assertEqual(self.focus_path.read_text(), text)
 
@@ -403,23 +377,15 @@ class TestSyncRewriteKeepsLines(unittest.TestCase):
             tmp = Path(tmp)
             tasks = tmp / "tasks.ndjson"
             events = tmp / "events.ndjson"
-            focus = tmp / "focus.ndjson"
             tasks.write_text('{"id": "task-20250902-001", "status": "open", "description": "Call"}\n'
                              '{"id": "task-20250902-002", "status": "open", "description": "Other"}\n')
             events.write_text('{"task_id": "task-20250902-001", "event": "created"}\n')
-            focus.write_text('{"date": "2025-09-02", "critical": ["task-20250902-009"], "completed": []}\n'
-                             '{"date": "2025-09-03", "critical": ["task-20250902-001"], "completed": []}\n')
             before_tasks = tasks.read_text().splitlines()
-            before_focus = focus.read_text().splitlines()
             card = {"pfc_id": "task-20250902-001", "trello_card_id": "c1", "date_completed": "2025-09-03T18:00:00Z"}
             with patch("trello_writeback.archive_card"):
                 complete_task_from_card("K", "T", card, tasks_path=tasks, events_path=events,
-                                        log_date="2025-09-03", focus_path=focus)
+                                        log_date="2025-09-03")
             after_tasks = tasks.read_text().splitlines()
-            after_focus = focus.read_text().splitlines()
         self.assertEqual(after_tasks[1], before_tasks[1])
         self.assertEqual(json.loads(after_tasks[0])["status"], "done")
         self.assertNotIn('": ', after_tasks[0])
-        self.assertEqual(after_focus[0], before_focus[0])
-        self.assertEqual(json.loads(after_focus[1])["completed"], ["task-20250902-001"])
-        self.assertNotIn('": ', after_focus[1])

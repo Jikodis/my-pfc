@@ -1,8 +1,8 @@
 /** The wording an edit button shows for each reply, and the request it sends. */
 import { describe, expect, it } from 'vitest'
 import {
-  ALREADY_PICKED, EMAIL_NOTE, NOT_PUSHED, PICKS_FULL, SERVER_FAILED, UNREACHABLE, WRITE_HEADERS, isButtonAction, lightRequest,
-  outcome, pullIntoToday, requestFor,
+  EMAIL_NOTE, NOT_PUSHED, SERVER_FAILED, UNREACHABLE, WRITE_HEADERS, isButtonAction, lightRequest,
+  outcome, requestFor,
 } from '../src/lib/write-ui'
 
 const saved = (over: Record<string, unknown> = {}) => ({
@@ -28,6 +28,14 @@ describe('requestFor', () => {
     expect(JSON.parse(requestFor('park-focus', 'focus-20250706-001', 'off').body)).toEqual({ id: 'focus-20250706-001', parked: false })
   })
 
+  it('sends the menu day when a task is chosen or put back', () => {
+    for (const action of ['choose', 'unchoose'] as const) {
+      const { url, body } = requestFor(action, 'task-20250901-001', '2025-11-02')
+      expect(url).toBe(`/api/write/${action}`)
+      expect(JSON.parse(body)).toEqual({ date: '2025-11-02', id: 'task-20250901-001' })
+    }
+  })
+
   it('sends the day with a skipped suggestion', () => {
     expect(JSON.parse(requestFor('skip-suggestion', 'task-20250901-001', '2025-11-02').body))
       .toEqual({ date: '2025-11-02', id: 'task-20250901-001' })
@@ -38,13 +46,17 @@ describe('requestFor', () => {
     expect(JSON.parse(requestFor('set-project', 'proj-20250412-001', 'parked').body)).toEqual({ id: 'proj-20250412-001', active: false })
   })
 
+  it('sends a moved work task as a list of one', () => {
+    expect(JSON.parse(requestFor('move-to-work', 'task-20250901-001').body)).toEqual({ ids: ['task-20250901-001'] })
+  })
+
   it('sends the id to retire an anchor', () => {
     expect(requestFor('retire-anchor', 'ground-20250627-001')).toEqual({
       url: '/api/write/retire-anchor', body: '{"id":"ground-20250627-001"}' })
   })
 
-  it('knows the seven actions and nothing else', () => {
-    expect(['complete-task', 'drop-task', 'log-habit', 'park-focus', 'skip-suggestion', 'set-project', 'retire-anchor']
+  it('knows its actions and nothing else', () => {
+    expect(['complete-task', 'drop-task', 'move-to-work', 'log-habit', 'park-focus', 'choose', 'unchoose', 'skip-suggestion', 'set-project', 'retire-anchor']
       .every(isButtonAction)).toBe(true)
     expect(isButtonAction('delete-task')).toBe(false)
     expect(isButtonAction(undefined)).toBe(false)
@@ -63,43 +75,6 @@ describe('lightRequest', () => {
   it('posts a room to set-room, and an empty note clears the note', () => {
     expect(JSON.parse(lightRequest('room', 'car', 'green', '').body)).toEqual({ key: 'car', light: 'green', note: '' })
     expect(lightRequest('room', 'car', 'green', '').url).toBe('/api/write/set-room')
-  })
-})
-
-describe('pullIntoToday', () => {
-  const d = '2025-11-01'
-  it('adds the task after the picks already set, keeping the bonus', () => {
-    expect(pullIntoToday(d, { critical: ['task-20250101-001'], bonus: 'task-20250101-009' }, 'task-20250101-002')).toEqual({
-      ok: true, body: JSON.stringify({ date: d, critical: ['task-20250101-001', 'task-20250101-002'], bonus: 'task-20250101-009' }) })
-  })
-  it('makes it the first pick on a day with none', () => {
-    expect(pullIntoToday(d, null, 'task-20250101-002')).toEqual({
-      ok: true, body: JSON.stringify({ date: d, critical: ['task-20250101-002'] }) })
-  })
-  it('moves today\'s bonus up to a critical pick instead of listing it twice', () => {
-    expect(pullIntoToday(d, { critical: ['task-20250101-001'], bonus: 'task-20250101-002' }, 'task-20250101-002')).toEqual({
-      ok: true, body: JSON.stringify({ date: d, critical: ['task-20250101-001', 'task-20250101-002'] }) })
-  })
-  it('refuses when two open picks are already set', () => {
-    expect(pullIntoToday(d, { critical: ['task-20250101-001', 'task-20250101-003'], bonus: null }, 'task-20250101-002'))
-      .toEqual({ ok: false, message: PICKS_FULL })
-    expect(pullIntoToday(d, { critical: ['task-20250101-001', 'task-20250101-003', 'task-20250101-004'],
-      completed: ['task-20250101-001'], bonus: null }, 'task-20250101-002')).toEqual({ ok: false, message: PICKS_FULL })
-  })
-  it('sends the done picks along and counts only the open ones toward two', () => {
-    expect(pullIntoToday(d, { critical: ['task-20250101-001', 'task-20250101-003'], completed: ['task-20250101-001'],
-      bonus: null }, 'task-20250101-002')).toEqual({
-      ok: true, body: JSON.stringify({ date: d, critical: ['task-20250101-001', 'task-20250101-003', 'task-20250101-002'] }) })
-    expect(pullIntoToday(d, { critical: ['task-20250101-001', 'task-20250101-003'],
-      completed: ['task-20250101-001', 'task-20250101-003'], bonus: null }, 'task-20250101-002')).toEqual({
-      ok: true, body: JSON.stringify({ date: d, critical: ['task-20250101-001', 'task-20250101-003', 'task-20250101-002'] }) })
-  })
-  it('the refusal points at finishing a pick, not at a control elsewhere', () => {
-    expect(PICKS_FULL).not.toMatch(/Now page|Change them/)
-  })
-  it('refuses a task that is already one of today\'s picks', () => {
-    expect(pullIntoToday(d, { critical: ['task-20250101-002'], bonus: null }, 'task-20250101-002'))
-      .toEqual({ ok: false, message: ALREADY_PICKED })
   })
 })
 

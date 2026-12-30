@@ -184,6 +184,7 @@ def compute_diff(desired, current):
 # ── Reconciliation ────────────────────────────────────────────────────────────
 
 # Import the helper functions we depend on.
+import focus_slots  # noqa: E402
 from trello_helper import (
     list_lists, create_list, update_list,
     list_labels, create_label,
@@ -225,14 +226,14 @@ PRIORITY_COLORS = ("red", "orange", "yellow", "green", "purple")
 # ── The board's lists ─────────────────────────────────────────────────────────
 #
 # The board follows the web home page (`web/src/pages/index.astro`): 📥 Inbox, then
-# the Today group (Body first, The 2+1, Habits, Week), This quarter (Focuses,
+# the Today group (Body first, Pick from these, Habits, Week), This quarter (Focuses,
 # Projects, Trends), Always (Areas with the household folded in, Values, Visions,
 # Front of mind), then the web's other page, Tasks. Every render
 # puts the lists in this order right after 📥 Inbox.
 
 INBOX_LIST_NAME = "📥 Inbox"
 BODY_LIST = "🦸 Body first"
-PICKS_LIST = "✅ The 2+1"
+MENU_LIST = "🍽️ Pick from these"
 HABITS_LIST = "☀️ Habits"
 WEEK_LIST = "🗓️ Week"
 FOCUS_LIST = "🎯 Focuses"
@@ -245,12 +246,14 @@ ANCHORS_LIST = "🧠 Front of mind"
 TASKS_LIST = "✅ Tasks"
 
 ALL_LIST_NAMES = [
-    BODY_LIST, PICKS_LIST, HABITS_LIST, WEEK_LIST,
+    BODY_LIST, MENU_LIST, HABITS_LIST, WEEK_LIST,
     FOCUS_LIST, PROJECTS_LIST, TRENDS_LIST,
     AREAS_LIST, VALUES_LIST, VISIONS_LIST, ANCHORS_LIST,
     TASKS_LIST,
 ]
 LIST_POS_STEP = 65536
+# A list that changed its name keeps its cards and its place: old name -> name now.
+RENAMED_LISTS = {"✅ The 2+1": MENU_LIST}
 
 
 def ensure_lists(api_key, token, board_id, list_names):
@@ -259,6 +262,10 @@ def ensure_lists(api_key, token, board_id, list_names):
     is off, each list is moved into place. Lists the render does not name stay put."""
     lists = list_lists(api_key, token, board_id, filter_="open")
     existing = {l["name"]: l for l in lists}
+    for old, new in RENAMED_LISTS.items():
+        if new in list_names and old in existing and new not in existing:
+            update_list(api_key, token, existing[old]["id"], name=new)
+            existing[new] = {**existing.pop(old), "name": new}
     inbox = existing.get(INBOX_LIST_NAME)
     base = (inbox.get("pos") or 0) if inbox else 0
     ours = [existing.get(n) for n in list_names]
@@ -377,7 +384,6 @@ def load_repo_state():
         "visions": _load_visions(),
         "projects": _read_ndjson("5-projects/_data/projects.ndjson"),
         "tasks": _read_ndjson("6-tasks/_data/tasks.ndjson"),
-        "daily_focus": _read_ndjson("6-tasks/_data/daily-focus.ndjson"),
         "habits_daily": _read_ndjson("7-habits/_data/habits-daily.ndjson"),
         "habits_monthly": _read_ndjson("7-habits/_data/habits-monthly.ndjson"),
         "habit_schema": _load_habit_schema(),
@@ -480,6 +486,7 @@ def _load_habit_schema():
                 "area": h.get("area"),
                 "active": h.get("active", True),
                 "auto_derived": h.get("auto_derived", False),
+                "scored": h.get("scored", True),
             })
         return out
     return {
@@ -593,29 +600,26 @@ def _project_names(repo_state, active_only=False):
             if p.get("active") or not active_only}
 
 
-def render_2plus1(repo_state, plain_color_labels=None) -> list:
-    """Today's undone 2+1 picks, critical first, then the bonus. Source: today's
-    daily-focus row + tasks.ndjson."""
-    plain_color_labels = plain_color_labels or {}
-    today = _today_mt()
-    focus = next((r for r in repo_state.get("daily_focus", []) if r.get("date") == today), None)
-    if not focus:
-        return []
+def render_menu_cards(repo_state, plain_color_labels=None) -> list:
+    """Today's task menu as interactive task cards, in the web band's order: the tasks
+    being worked on (`On it: ...`), the ranked rows, then the back burner with when each
+    was last shown. Ticking a card completes the task; archiving one skips it for today
+    (trello_writeback.sync_skipped_cards)."""
+    menu = (repo_state.get("home") or {}).get("menu") or {}
     tasks_by_id = {t["id"]: t for t in repo_state.get("tasks", [])}
     names = _project_names(repo_state)
-    ids = []
-    for slot in ("critical", "bonus", "project"):
-        v = focus.get(slot)
-        if isinstance(v, list):
-            ids.extend(v)
-        elif isinstance(v, str):
-            ids.append(v)
+    titled = [(r["id"], ("On it (from yesterday): " if r["from_yesterday"] else "On it: ") + r["title"])
+              for r in menu.get("on_it") or []]
+    titled += [(r["id"], r["title"]) for r in menu.get("ranked") or []]
+    titled += [(r["id"], f"{r['title']} · back burner, {r['label']}") for r in menu.get("back") or []]
     cards = []
-    for tid in dict.fromkeys(ids):
-        t = tasks_by_id.get(tid)
-        if not t or t.get("status") == "done":
+    for task_id, title in titled:
+        task = tasks_by_id.get(task_id)
+        if task is None:
             continue
-        cards.append(_task_card(t, PICKS_LIST, plain_color_labels, names.get(t.get("project"))))
+        card = _task_card(task, MENU_LIST, plain_color_labels or {}, names.get(task.get("project")))
+        card.name = title[:200]
+        cards.append(card)
     return cards
 
 
@@ -632,22 +636,22 @@ def _task_pos(t):
     return rank * 10 ** 11 + int(digits)
 
 
-def render_tasks(repo_state, plain_color_labels=None, exclude_2plus1_ids=None) -> list:
-    """✅ Tasks, the web Tasks page on the phone: every open task, standalone or in an
-    active project, in priority order, except today's 2+1 picks (those sit in
-    ✅ The 2+1). Deferred tasks and tasks of a parked or finished project stay off the
-    board until they come back into rotation."""
+def render_tasks(repo_state, plain_color_labels=None, exclude_ids=None) -> list:
+    """✅ Tasks, the web Tasks page on the phone: every open task in no open project
+    (home_data.project_home), in priority order, except today's menu rows (those sit in
+    🍽️ Pick from these). Deferred tasks stay off until they come back into rotation, and
+    work tasks (home_data.is_work_task) are on the web Work tab only."""
+    import home_data
     plain_color_labels = plain_color_labels or {}
-    exclude = set(exclude_2plus1_ids or [])
-    active = _project_names(repo_state, active_only=True)
+    exclude = set(exclude_ids or [])
+    projects = {p["id"]: p for p in repo_state.get("projects", [])}
     cards = []
     for t in repo_state.get("tasks", []):
         if t.get("status") != "open" or t.get("deferred") or t["id"] in exclude:
             continue
-        project = t.get("project") or "none"
-        if project != "none" and project not in active:
+        if home_data.project_home(t, projects) or home_data.is_work_task(t, projects):
             continue
-        cards.append(_task_card(t, TASKS_LIST, plain_color_labels, active.get(project), pos=_task_pos(t)))
+        cards.append(_task_card(t, TASKS_LIST, plain_color_labels, None, pos=_task_pos(t)))
     return cards
 
 
@@ -658,8 +662,10 @@ def daily_habit_counts(repo_state) -> list:
     The count is the same trailing-7-day window and skip-adjusted target the ramp
     reads (`focus_status.habit_rate`), so the card and the habit's light agree.
     A habit the system measures itself (`auto_derived`, e.g. Fitbit sleep onset)
-    is left out: a tap would write a manual row that outranks the measurement.
+    is left out: a tap would write a manual row that outranks the measurement. So is a
+    hand-rated one (`scored: false`), which has no log (render_hand_habit).
     """
+    import habit_kinds
     from focus_status import habit_rate
     today = _today_mt()
     week_start = (_dt.date.fromisoformat(today) - _dt.timedelta(days=6)).isoformat()
@@ -672,7 +678,7 @@ def daily_habit_counts(repo_state) -> list:
         hid = h.get("id") or h.get("habit_id") or h.get("name")
         if not hid:
             continue
-        if h.get("active") is False or h.get("auto_derived"):
+        if h.get("active") is False or h.get("auto_derived") or habit_kinds.kind(h) != "measured":
             continue
         log = log_by_id.get(hid)
         freq = h.get("frequency") or 7
@@ -700,6 +706,7 @@ def render_daily_habits(repo_state) -> list:
 
 
 def render_monthly_habits(repo_state) -> list:
+    import habit_kinds
     today = _today_mt()
     month = today[:7]  # YYYY-MM
     schema = repo_state.get("habit_schema", {})
@@ -720,7 +727,7 @@ def render_monthly_habits(repo_state) -> list:
             continue
         # Same rule as the daily cards: a habit the system derives (from the calendar,
         # say) gets no card, because a manual tick would outrank the measurement.
-        if h.get("active") is False or h.get("auto_derived"):
+        if h.get("active") is False or h.get("auto_derived") or habit_kinds.kind(h) != "measured":
             continue
         target = h.get("frequency", 1)
         count = count_by_id.get(hid, 0)
@@ -736,6 +743,23 @@ def render_monthly_habits(repo_state) -> list:
             due_complete=True if hid in logged_today else False,
         ))
     return cards
+
+
+HAND_LIGHT_WORD = {"green": "🟢 Green", "yellow": "🟡 Yellow", "red": "🔴 Red"}
+
+
+def render_hand_habit(home) -> list:
+    """The one hand-rated habit of the day (home_data.hand_habit_of_day) with the light you
+    set for it, as a read-only card. Empty when no habit is hand-rated."""
+    hh = (home or {}).get("hand_habit")
+    if not hh:
+        return []
+    light = HAND_LIGHT_WORD.get(hh.get("light"))
+    return [Card(
+        pfc_id="habit-hand-of-day", pfc_type="habit-hand", list_name=HABITS_LIST,
+        name=f"How it's going: {hh['title']} · {light or 'not rated yet'}"[:200],
+        body=(f"The light you set ({hh['age']}). It changes only when you answer for it again."
+              if light else "No answer yet. The life wheel review asks how this one is going."))]
 
 
 GROUNDING_CAP = 10  # soft cap on 🧠 Front of mind anchors; warn (never truncate) if exceeded
@@ -767,8 +791,6 @@ def render_grounding(repo_state) -> list:
 
 FOCUS_TIER_ORDER = [("foundation", "🧱"), ("pursuit", "🎯"), ("consuming", "🎧")]
 FOCUS_STATUS_CIRCLE = {"green": "🟢", "yellow": "🟡", "red": "🔴"}
-FOCUS_PURSUIT_CAP = 6  # mirrors config/focus.yaml
-FOCUS_PARKED_MARKER = "🅿️"
 _FOCUS_LETTER = {"high": "A", "medium": "B", "low": "C"}
 
 
@@ -778,24 +800,19 @@ def _focus_code(f):
 
 def render_focus(repo_state) -> list:
     """🎯 Focuses — the capped, traffic-lit set of what's actively being
-    pursued this quarter. Renders ALL active (non-retired) focuses grouped by
+    pursued this quarter. Renders every live focus (not retired, parked or resting) grouped by
     tier (🧱 Foundations → 🎯 Active Pursuits → 🎧 Currently Consuming), sorted
     by impact/urgency code within each tier with red first as a tiebreak.
 
     Title leads with the two-letter code so an alphabetical sort in Trello
     surfaces the most important focuses first; the render's own order groups by
     tier so the list reads correctly either way. Body carries the landing plus
-    every vehicle habit's trailing-28-day rate — the primary drives the light,
-    but supporting vehicles must stay visible."""
+    every vehicle habit's trailing-28-day rate — the light is
+    their average, so every vehicle must stay visible."""
     cards = []
-    active = [f for f in repo_state.get("focus", []) if not f.get("retired_date")]
-
-    # Parked focuses are a deliberate stop and do not occupy a pursuit slot.
-    # Red now means "not happening" and DOES occupy one.
-    pursuits = [f for f in active if f.get("tier") == "pursuit" and not f.get("parked")]
-    if len(pursuits) > FOCUS_PURSUIT_CAP:
-        print(f"   🟡 Focuses has {len(pursuits)} active pursuits "
-              f"(hard cap {FOCUS_PURSUIT_CAP}) — park/retire one")
+    active = [f for f in repo_state.get("focus", []) if not f.get("retired_date") and not f.get("parked")]
+    for problem in focus_slots.overfull(active):
+        print(f"   🟡 Focuses: {problem} — park or retire one")
 
     rates = {r["focus_id"]: r for r in repo_state.get("focus_status", [])}
     red_first = {"red": 0, "yellow": 1, "green": 2, "parked": 3, "unknown": 4}
@@ -810,14 +827,13 @@ def render_focus(repo_state) -> list:
         tier_focuses = [x for x in active if x.get("tier") == tier]
         tier_focuses.sort(key=lambda f: (_focus_code(f), red_first.get(light(f), 9)))
         for f in tier_focuses:
-            if f.get("parked"):
-                marker = FOCUS_PARKED_MARKER
-            else:
-                marker = FOCUS_STATUS_CIRCLE.get(light(f), "🟢")
+            marker = FOCUS_STATUS_CIRCLE.get(light(f), "🟢")
             title = (f"{_focus_code(f)} {marker} {tier_emoji} "
                      f"{f.get('title', '')} — {f.get('area', '')}")
 
             body_parts = []
+            if f.get("slot"):
+                body_parts.append(f"Slot: {focus_slots.slot_label(f['slot'])}")
             if f.get("landing"):
                 body_parts.append(f"Landing: {f['landing']}")
             r = rates.get(f["id"])
@@ -830,9 +846,14 @@ def render_focus(repo_state) -> list:
                     body_parts.append(
                         f"  also {s['completed']} of {s['target']} "
                         f"({round(s['rate'] * 100)}%) via {s['habit_id']}")
-                if r.get("weeks_red", 0) >= 2:
-                    body_parts.append(f"⚠ red {r['weeks_red']} weeks running — "
-                                      f"re-land / lower / park / retire")
+            for v in (r or {}).get("hand", []):
+                if v["light"]:
+                    body_parts.append(f"  you set {v['light']}: {v['habit_id']}")
+            for v in (r or {}).get("projects", []):
+                body_parts.append(f"  project {v['project_id']}: {v['light'] or 'no light yet'}, {v['why']}")
+            if r and r.get("weeks_red", 0) >= 2:
+                body_parts.append(f"⚠ red {r['weeks_red']} weeks running — "
+                                  f"re-land / lower / park / retire")
             link = f.get("link")
             if link:
                 body_parts.append(f"{link.get('type')}: {link.get('ref')}")
@@ -947,7 +968,7 @@ def calendar_event_excluded(evt, filters) -> bool:
     if evt.get("recurringEventId") and any(
             p in title for p in _lower("exclude_titles_when_recurring")):
         return True
-    if any(c in cal_name for c in _lower("exclude_calendars")):
+    if cal_name in _lower("exclude_calendars"):  # the whole name: "Art" must not hide "Party"
         return True
     return False
 
@@ -1243,7 +1264,7 @@ def render(api_key, token, board_id, calendar_events=None, calendar_filters=None
     print("🔧 Reconciling lists and labels...")
     list_map = ensure_lists(api_key, token, board_id, ALL_LIST_NAMES)
     # All labels are plain (unnamed) Trello labels: 5 priority colors for tier
-    # cards (tasks/projects/2+1) + life-wheel colors for area cards.
+    # cards (tasks/projects/menu) + life-wheel colors for area cards.
     needed_colors = sorted(set(
         list(PRIORITY_COLORS)
         + [c for _, c in LIFEWHEEL_COLOR_BUCKETS]
@@ -1253,8 +1274,8 @@ def render(api_key, token, board_id, calendar_events=None, calendar_filters=None
     plain_label_name_to_id = {f"_plain:{color}": lid for color, lid in plain_color_label_map.items()}
 
     print("🎨 Rendering desired card sets...")
-    twoplus1 = render_2plus1(state, plain_color_labels=plain_color_label_map)
-    today_focus_ids = {c.pfc_id for c in twoplus1}
+    menu_cards = render_menu_cards(state, plain_color_labels=plain_color_label_map)
+    menu_ids = {c.pfc_id for c in menu_cards}
     values = render_values(state)
 
     # Card types left as they are on the board this run (not updated, not archived):
@@ -1268,10 +1289,9 @@ def render(api_key, token, board_id, calendar_events=None, calendar_filters=None
         desired.append(trello_home.render_brief(
             home, daily_habit_counts(state), state.get("day_tracking", []), now,
             sync_stamp.read_text().strip() if sync_stamp.exists() else None,
-            review=trello_home.current_review(home), overdue=trello_home.due_reviews(home),
             focus_rows=state.get("focus", []), features=trello_home.feature_scorecard(home)))
         desired += trello_home.render_body(home)
-        desired += trello_home.render_picks(home, twoplus1)
+        desired += trello_home.render_menu(home, menu_cards)
         desired += trello_home.render_projects(home, state.get("projects", []),
                                                plain_color_labels=plain_color_label_map)
         desired += trello_home.render_trends(home)
@@ -1282,9 +1302,9 @@ def render(api_key, token, board_id, calendar_events=None, calendar_filters=None
                                               state.get("visions", []))
     else:
         kept_types |= trello_home.HOME_TYPES
-        desired += trello_home.positioned(twoplus1, start=2)
         desired += values
-    desired += trello_home.positioned(render_daily_habits(state) + render_monthly_habits(state))
+    desired += trello_home.positioned(render_daily_habits(state) + render_monthly_habits(state)
+                                      + render_hand_habit(home))
     if calendar_events is not None:
         desired += trello_home.render_week(home_data.week_days(calendar_events, _today_mt()), _today_mt())
     else:
@@ -1292,7 +1312,7 @@ def render(api_key, token, board_id, calendar_events=None, calendar_filters=None
         print(f"   🟡 Calendar data not provided; leaving {WEEK_LIST} as it is")
     desired += render_focus(state)
     desired += render_grounding(state)
-    desired += render_tasks(state, plain_color_labels=plain_color_label_map, exclude_2plus1_ids=today_focus_ids)
+    desired += render_tasks(state, plain_color_labels=plain_color_label_map, exclude_ids=menu_ids)
     print(f"   {len(desired)} desired cards across {len(set(c.list_name for c in desired))} lists")
 
     print("🔍 Fetching current Trello state...")

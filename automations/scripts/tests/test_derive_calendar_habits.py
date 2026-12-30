@@ -16,7 +16,7 @@ import derive_calendar_habits as d
 TZ = ZoneInfo("America/Denver")
 NOW = datetime(2025, 11, 9, 5, 0, tzinfo=TZ)  # a 5:00 AM run
 Yoga = {"id": "yoga-class", "cadence": "monthly",
-       "match": d.compile_rule({"match": r"^Yoga\b", "exclude": "MISSED"})}
+       "rule": d.compile_rule({"match": r"^Yoga\b", "exclude": "MISSED"})}
 
 
 def timed(summary, when, **extra):
@@ -230,3 +230,20 @@ def test_untouched_lines_keep_their_exact_text(repo):
 def test_missing_cache_writes_nothing(repo):
     (repo / "data/calendar-cache.json").unlink()
     assert d.run(repo, now=NOW) == []
+
+
+class TestCalendarRule:
+    """`calendars:` counts a timed event by the calendar it is on, not by its title."""
+    rule = staticmethod(d.compile_rule({"calendars": [{"name": "Shared", "exclude": "chores"}]}))
+
+    def _ev(self, title, calendar="Shared", **start):
+        return {"summary": title, "organizer": {"displayName": calendar},
+                "start": start or {"dateTime": "2025-11-08T18:00:00-07:00"}}
+
+    def test_a_timed_event_on_a_listed_calendar_counts_whatever_its_title(self):
+        assert self.rule(self._ev("Dinner"))
+
+    def test_excluded_titles_all_day_events_and_other_calendars_do_not(self):
+        assert not self.rule(self._ev("Weekly CHORES"))
+        assert not self.rule(self._ev("Trip", date="2025-11-08"))
+        assert not self.rule(self._ev("Dinner", calendar="Work"))

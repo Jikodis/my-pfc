@@ -24,6 +24,7 @@ own" section, never as use.
 from __future__ import annotations
 
 import argparse
+import functools
 import json
 import os
 import subprocess
@@ -35,6 +36,7 @@ from zoneinfo import ZoneInfo
 import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import task_menu  # noqa: E402
 from focus_status import habit_rate, light  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[2]
@@ -88,21 +90,22 @@ class Window:
         return Window(s, self.end) if s <= self.end else Window(self.end + timedelta(1), self.end)
 
 
+@functools.lru_cache(maxsize=None)
+def _git_log(repo, paths):
+    """(commit date, subject) for every commit touching `paths`; asked once per run, because
+    the "Not moving" review looks at many windows (not_moving.py)."""
+    try:
+        out = subprocess.run(["git", "-C", repo, "log", "--format=%as\t%s", "--", *paths],
+                             capture_output=True, text=True, check=True).stdout
+    except (OSError, subprocess.CalledProcessError):
+        return ()
+    return tuple(tuple(line.partition("\t")[::2]) for line in out.splitlines())
+
+
 def git_dates(paths, window, skip_prefixes=("track: auto",)):
     """Distinct commit dates touching `paths` in the window, skipping automated commits."""
-    try:
-        out = subprocess.run(
-            ["git", "-C", str(REPO), "log", f"--since={window.start.isoformat()} 00:00",
-             f"--until={window.end.isoformat()} 23:59", "--format=%as\t%s", "--", *paths],
-            capture_output=True, text=True, check=True).stdout
-    except (subprocess.CalledProcessError, FileNotFoundError):
-        return set()
-    dates = set()
-    for line in out.splitlines():
-        d, _, subject = line.partition("\t")
-        if not subject.startswith(skip_prefixes):
-            dates.add(d)
-    return dates
+    return {d for d, subject in _git_log(str(REPO), tuple(paths))
+            if window.has(d) and not subject.startswith(tuple(skip_prefixes))}
 
 
 def score(count, expected):
@@ -182,24 +185,15 @@ def m_habit_ticks(d, w):
     return n, w.days
 
 
-def m_pick_2plus1(d, w):
-    n = len({r["date"] for r in d.daily_focus if w.has(r.get("date")) and r.get("critical")})
-    return n, w.days
+def m_choose_from_menu(d, w):
+    return len({r["date"] for r in d.daily_focus if w.has(r.get("date")) and r.get("chosen")}), w.days
 
 
-def m_finish_2plus1(d, w):
-    # A pick day counts when any pick was finished that day: the row's own
-    # `completed` list, or a completed task event for a pick on that date (the
-    # web page and Trello close the task without touching the 2+1 row).
+def m_finish_from_menu(d, w):
+    # Out of the days that had a menu: a day counts when any task on it was finished then.
     closed = {(e.get("task_id"), day(e.get("timestamp"))) for e in d.task_events
               if e.get("event") == "completed"}
-    rows = [r for r in d.daily_focus if w.has(r.get("date")) and r.get("critical")]
-    done = 0
-    for r in rows:
-        picks = list(r["critical"]) + ([r["bonus"]] if r.get("bonus") else [])
-        if r.get("completed") or r.get("bonus_completed") or any((t, r["date"]) in closed for t in picks):
-            done += 1
-    return done, len(rows)
+    return task_menu.menu_done_days(d.daily_focus, closed, {r["date"] for r in d.daily_focus if w.has(r.get("date"))})
 
 
 def m_close_tasks(d, w):
@@ -276,10 +270,10 @@ FEATURES = [
      "data/day-tracking.ndjson rating", None),
     ("habit-ticks", "Daily", "Tick habits by hand", m_habit_ticks, True,
      "7-habits/_data hand-logged rows", None),
-    ("pick-2plus1", "Daily", "Pick your own 2+1", m_pick_2plus1, True,
-     "6-tasks/_data/daily-focus.ndjson source", None),
-    ("finish-2plus1", "Daily", "Finish 2+1 picks", m_finish_2plus1, True,
-     "daily-focus.ndjson completed", None),
+    ("choose-from-menu", "Daily", "Choose from the menu", m_choose_from_menu, True,
+     "6-tasks/_data/daily-focus.ndjson chosen", None),
+    ("finish-from-menu", "Daily", "Finish a menu task", m_finish_from_menu, True,
+     "daily-focus.ndjson menu + task_events completed", None),
     ("close-tasks", "Tasks", "Close tasks", m_close_tasks, False,
      "6-tasks/_data/task_events.ndjson completed", None),
     ("capture-tasks", "Tasks", "Capture tasks", m_capture_tasks, False,

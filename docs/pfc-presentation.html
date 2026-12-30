@@ -281,7 +281,7 @@ jq -c 'select(.id != "…") …' tasks.ndjson > .jq_update.tmp \
   <h2>Workflows as version-controlled prompts</h2>
   <table style="max-width:950px;">
     <tr><th>Skill</th><th>What it does</th></tr>
-    <tr><td><code>/pfc-evening-checkin</code></td><td>The daily spine — rate the day, log habits, drip due reviews, set tomorrow's focus</td></tr>
+    <tr><td><code>/pfc-evening-checkin</code></td><td>The daily spine — rate the day, log habits, answer the one review, see tomorrow's task menu</td></tr>
     <tr><td><code>/pfc-pick-tasks</code></td><td>Suggests what to work on, ranked by impact × urgency × size</td></tr>
     <tr><td><code>/pfc-stuck</code></td><td>State-based unstick protocol — diagnoses the block type, prescribes one physical action</td></tr>
     <tr><td><code>/pfc-review</code></td><td>Clears the whole rolling-review backlog at once</td></tr>
@@ -302,7 +302,7 @@ jq -c 'select(.id != "…") …' tasks.ndjson > .jq_update.tmp \
     <tr><td><b>All day</b></td><td>Quick captures dictated into a phone widget → Inbox list; done items checked off from the same widget</td><td>Trello + phone</td></tr>
     <tr><td><b>Every 2 hours</b></td><td>Check-offs sync back to the repo; dashboard re-renders</td><td>systemd timer</td></tr>
     <tr><td><b>Ambient</b></td><td>E-ink wall display polls for a fresh screen before each refresh</td><td>TRMNL + VPS endpoint</td></tr>
-    <tr><td><b>Evening</b></td><td>Check-in conversation: rate the day → log habits → ≤2 rolling reviews → pick tomorrow's <b>2+1</b> focus tasks → annotate tomorrow's calendar anchor</td><td>Claude Code skill</td></tr>
+    <tr><td><b>Evening</b></td><td>Check-in conversation: rate the day → log habits → one short review → look at tomorrow's <b>task menu</b></td><td>Claude Code skill</td></tr>
   </table>
   <p style="margin-top:1.2rem; color:var(--base01);">One ritual per day, in the evening. No morning routine to fail at.</p>
 </section>
@@ -316,12 +316,12 @@ jq -c 'select(.id != "…") …' tasks.ndjson > .jq_update.tmp \
       <h3 class="accent-red">The usual failure</h3>
       <p style="line-height:1.6; margin-bottom:1rem;">Weekly / monthly / quarterly review rituals demand an hour of a resource the system exists to conserve. Skip two and the backlog is demoralizing; the ritual dies.</p>
       <h3 class="accent-green">The replacement</h3>
-      <p style="line-height:1.6;">Every review type lives in a <b>ledger</b> with its own cadence — stale-task triage, life wheel, project progress, focus accuracy, trend analysis, quarterly re-picks…</p>
+      <p style="line-height:1.6;">Every review type lives in a <b>ledger</b> with its own cadence — stale-task triage, life wheel, one thing not moving, visions, trend analysis, quarterly re-picks…</p>
     </div>
     <ul class="big">
-      <li>The evening check-in serves <b>at most 2 due items</b> per night</li>
-      <li>Each takes a minute or two inside a ritual that already happens</li>
-      <li>A catch-up command clears the whole backlog when wanted</li>
+      <li>Every screen shows <b>the same one review</b>, at most 3 rows</li>
+      <li>Each takes a minute or two: pick an option per row</li>
+      <li>Reviews the data can answer are done by the agent</li>
       <li>Nothing is ever "overdue by six weeks" — just next in line</li>
     </ul>
   </div>
@@ -352,7 +352,7 @@ jq -c 'select(.id != "…") …' tasks.ndjson > .jq_update.tmp \
     <div class="hub"><b>Git repo</b><span style="color:var(--base1);">canonical state</span></div>
     <div style="display:flex; flex-direction:column; gap:1rem;">
       <div class="node b-violet"><b>E-ink wall display</b><small>ambient, read-only</small></div>
-      <div class="node b-green"><b>Google Calendar</b><small>time anchors for focus tasks</small></div>
+      <div class="node b-green"><b>Google Calendar</b><small>times for the tasks you choose</small></div>
     </div>
   </div>
   <p class="lede" style="margin-top:1.8rem;">Each surface fits a context: deep work at the keyboard, glances on the phone, ambient awareness on the wall. All are <b>rendered caches</b> — losing any of them loses nothing.</p>
@@ -438,7 +438,7 @@ changed?  →  git commit -m "track: auto-fetch health"
     <div class="card"><h3><span class="accent-orange">2</span> Analyze</h3>A stats script computes correlations and effect sizes: which levers actually separate a great day from a mediocre one.</div>
     <div class="card"><h3><span class="accent-orange">3</span> Learn</h3>Claims live as <b>hypotheses</b> with evidence attached over time; confirmed ones graduate to <b>findings</b> the agent cites when giving advice.</div>
   </div>
-  <p class="lede" style="margin-top:1.8rem;">The agent also watches for slippage — stalled projects, focus picks that never land, habits quietly failing — and raises them before they're weeks old.</p>
+  <p class="lede" style="margin-top:1.8rem;">The agent also watches for slippage — stalled projects, chosen tasks that never land, habits quietly failing — and raises them before they're weeks old.</p>
 </section>
 
 <!-- 17 · Infrastructure -->

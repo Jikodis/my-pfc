@@ -73,7 +73,7 @@ def test_body_folds_levers_on_target_into_a_count(pulse_repo):  # noqa: F811
 def test_trends_hold_no_sleep_levers(tmp_repo):  # noqa: F811
     p = trmnl_home.trends_payload(build_home({}, NOW))
     names = {r["name"] for r in p["rows"]} | set(p["green"])
-    assert names == {"Day rating", "Energy", "Mood", "Focus", "Picks done"}
+    assert names == {"Day rating", "Energy", "Mood", "Focus"}
     assert all(r["status"] != "GREEN" for r in p["rows"])
 
 
@@ -100,20 +100,41 @@ def test_areas_carry_the_plate_when_there_are_items(tmp_repo):  # noqa: F811
 
 def test_week_caps_events_per_day_and_names_today(tmp_repo):  # noqa: F811
     h = build_home({}, NOW)
-    h["week"] = [{"date": h["date"], "events": [{"start": None, "title": "Away"}]
-                  + [{"start": f"{h['date']}T{9 + i:02d}:00:00-07:00", "title": f"E{i}"} for i in range(4)]}]
+    h["week"] = [{"date": h["date"], "events": [
+        {"start": None, "title": "Trip", "first": h["date"], "last": "2025-11-09"},
+        {"start": None, "title": "Away", "first": h["date"], "last": h["date"]}]
+        + [{"start": f"{h['date']}T{9 + i:02d}:00:00-07:00", "title": f"E{i}"} for i in range(6)]}]
     p = trmnl_home.week_payload(h)
     day = p["days"][0]
     assert day["label"] == "Today"
-    assert [e["time"] for e in day["events"]] == ["All day", "9:00 AM", "10:00 AM"]
+    assert [e["time"] for e in day["events"]] == ["All day", "9:00 AM", "10:00 AM", "11:00 AM", "12:00 PM"]
     assert day["more"] == 2
+    assert [b["title"] for b in p["banners"]] == ["Trip"]  # several days: shown once, above the grid
 
 
-def test_two_plus_one_folds_an_overdue_pick_into_its_row(tmp_repo):  # noqa: F811
+def test_habits_show_a_state_word_and_the_hand_rated_one(tmp_repo):  # noqa: F811
     h = build_home({}, NOW)
-    h["picks"] = {"critical": [{"id": "t1", "title": "Late thing", "why": [], "done": False}], "bonus": None}
-    h["needs_you"] = [{"kind": "deadline", "id": "t1", "title": "Late thing", "why": "overdue since", "date": "2025-10-31"},
-                      {"kind": "deadline", "id": "t2", "title": "Other", "why": "due", "date": "2025-11-03"}]
+    h["habits"] = [{"title": "Sleep on time", "cadence": "daily", "state_today": "no_data"},
+                   {"title": "Morning walk", "cadence": "daily", "state_today": "done"},
+                   {"title": "Social time", "cadence": "monthly", "state_today": "not_yet"}]
+    h["hand_habit"] = {"id": "x", "title": "Family dinner", "light": "yellow", "set_on": "2025-10-28", "age": "set 5 days ago"}
+    p = trmnl_home.habits_payload(h)
+    assert (p["logged"], p["count"], p["monthly_logged"], p["monthly_count"]) == (1, 2, 0, 1)
+    assert [r["state"] for r in p["rows"]] == ["No data", "Done"]
+    assert p["hand"] == {"title": "Family dinner", "has_light": True, "status": "YELLOW", "age": "set 5 days ago"}
+
+
+def test_a_menu_row_carries_its_deadline_and_is_not_listed_twice(tmp_repo):  # noqa: F811
+    h = build_home({}, NOW)
+    late = {"id": "t1", "title": "Late thing", "why": [], "flag": {"why": "overdue since", "date": "2025-10-31"}}
+    h["menu"] = {"date": h["date"], "stored": True, "on_it": [{**late, "id": "t0", "flag": None, "from_yesterday": True}],
+                 "ranked": [{**late, "quick": False}], "back": [{**late, "id": "t3", "flag": None, "label": "never shown before"}]}
+    h["needs_you"] = [{"kind": "deadline", "id": "t1", "title": "Late thing", "why": "overdue since",
+                       "date": "2025-10-31", "on_menu": True},
+                      {"kind": "deadline", "id": "t2", "title": "Other", "why": "due", "date": "2025-11-03", "on_menu": False}]
     p = trmnl_home.tasks_payload(h)
-    assert p["picks"][0]["note"] == "overdue since Fri Oct 31"
+    assert p["on_it"][0]["note"] == "from yesterday"
+    assert p["menu"][0]["note"] == "overdue since Fri Oct 31" and p["back"][0]["note"] == "never shown before"
     assert [n["title"] for n in p["needs"]][:1] == ["Other"]
+
+

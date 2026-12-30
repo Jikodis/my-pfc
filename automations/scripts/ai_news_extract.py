@@ -2,7 +2,7 @@
 
 The article is kept as written: trafilatura pulls the body (headings, paragraphs,
 lists, code, images) out of the page. A site that blocks fetching falls back to the
-feed's full content, else to its summary, marked `partial` (no audio for those).
+feed's full content, else to its summary, marked `partial` (read as a short summary episode).
 """
 
 import html as htmllib
@@ -12,6 +12,10 @@ import trafilatura
 
 from ai_news_sources import FetchError, http_get
 
+# Link notes meant for screen readers, such as "(opens in a new tab)".
+NEW_TAB = re.compile(r"\s*\(?\s*opens in (?:a )?new (?:tab|window)\s*\)?", re.I)
+# trafilatura writes inline code as a <pre> block. One short line is inline code.
+SHORT_PRE = re.compile(r"(?is)<pre\b[^>]*>\s*(?:<code\b[^>]*>)?([^<\n]{1,80})(?:</code>)?\s*</pre>")
 UNSAFE = re.compile(r'[\\/:*?"<>|\x00-\x1f]+')
 
 
@@ -52,20 +56,23 @@ def extract(post, fetch=http_get):
         summary = htmllib.escape(post.get("summary") or "")
         body = f"<p>{summary}</p>" if summary else ""
         partial = True
+    body = SHORT_PRE.sub(r"<code>\1</code>", NEW_TAB.sub("", body))
     return {"title": title.strip() or "Untitled", "published": published, "author": author,
             "html": body, "text": speech_text(body), "partial": partial}
 
 
 def speech_text(body_html):
-    """Plain text for the voice: code and tables are announced, not read."""
+    """Plain text for the voice: code blocks and tables are left out without a word,
+    because an announcement each time breaks up the listening. Inline code is read."""
     s = re.sub(r"(?is)<(script|style)\b.*?</\1>", " ", body_html or "")
-    s = re.sub(r"(?is)<pre\b.*?</pre>", "\n\nCode sample omitted.\n\n", s)
-    s = re.sub(r"(?is)<table\b.*?</table>", "\n\nTable omitted.\n\n", s)
-    s = re.sub(r"(?is)<code\b[^>]*>(.*?)</code>", r"\1", s)
+    s = re.sub(r"(?is)<pre\b.*?</pre>", "\n\n", s)
+    s = re.sub(r"(?is)<table\b.*?</table>", "\n\n", s)
+    s = re.sub(r"(?is)<code\b[^>]*>(.*?)</code>", r" \1 ", s)
     s = re.sub(r"(?is)<img\b[^>]*>", " ", s)
     s = re.sub(r"(?i)</(p|h[1-6]|li|div|blockquote|section)>|<br\s*/?>", "\n\n", s)
     s = re.sub(r"<[^>]+>", " ", s)
     s = htmllib.unescape(s)
     s = re.sub(r"[ \t\xa0]+", " ", s)
+    s = re.sub(r" +([.,;:!?)])", r"\1", s)
     s = re.sub(r"\s*\n\s*(\n\s*)+", "\n\n", s)
     return s.strip()

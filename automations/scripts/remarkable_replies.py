@@ -34,6 +34,10 @@ def page_of(label):
     for name in PAGES:
         if label in (name.lower(), name.split(" - ", 1)[1].lower()):
             return name
+    import remarkable_pages  # the work and project pages come and go with the data
+    for name in remarkable_pages.page_names()[len(PAGES):]:
+        if label in (name.lower(), name.split(" - ", 1)[1].lower(), name.rsplit(" - ", 1)[1].lower()):
+            return name
     return None
 
 

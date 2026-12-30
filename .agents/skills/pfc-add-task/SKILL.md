@@ -14,11 +14,12 @@ Every task needs all five — never skip or omit any:
 - **location**: `Home`, `PC`, `Errand`, `Phone`, `Anywhere`
 - **impact**: `high`, `medium`, `low`
 - **urgency**: `high`, `medium`, `low`
+- **work**: set `true` only when the user says it is a task for their job ("work task", "for work"). It then shows only on the web Work tab, to be copied into the system the job uses. Leave it off otherwise.
 - **agent_doable**: `yes`, `partly`, `no` — who can actually do the work. Infer it; only ask when it's genuinely unclear. Full rules: [`../../../6-tasks/AGENTS.md`](../../../6-tasks/AGENTS.md) § Agent delegation.
   - **`yes`**: an agent with a browser can drive it start to finish and the user only approves the result. Infer it for online research, comparing and picking, web forms, portals, registrations, warranties, returns, purchases, account changes, drafting a reply, and code in this repo.
   - **`partly`**: an agent does the setup or research, and the user does one step only a person can do. Infer it for anything that ends in a phone call, a signature, a physical object, or being somewhere in person.
   - **`no`**: only the user can do it. Infer it for learning and practice, workouts, creative work in the user's own voice, and any conversation with another person.
-  - **The bar for `no` is "the doing is the point."** "It would be faster to just do it myself" is not a reason for `no`; a task an agent can finish should not take one of the user's 2+1 slots.
+  - **The bar for `no` is "the doing is the point."** "It would be faster to just do it myself" is not a reason for `no`; a task an agent can finish is never a row on the task menu.
 
 For operational items without clear strategic weight, default to `impact: medium`, `urgency: low`. Infer from context — only ask if truly ambiguous.
 
@@ -33,7 +34,7 @@ jq -c --arg id "task-YYYYMMDD-NNN" --arg why "..." \
   6-tasks/_data/tasks.ndjson > "$tmp" && mv "$tmp" 6-tasks/_data/tasks.ndjson
 ```
 
-Deferred tasks drop out of `pfc-pick-tasks`, the evening check-in's 2+1 pool, the Trello `✅ Tasks` list, and `pfc-revive`'s slippage signals. They stay visible in `/pfc-list-tasks`. Un-park by setting `deferred` to `false`.
+Deferred tasks drop out of `pfc-pick-tasks`, the task menu, the Trello `✅ Tasks` list, and `pfc-revive`'s slippage signals. They stay visible in `/pfc-list-tasks`. Un-park by setting `deferred` to `false`.
 
 ## Shorthand input
 
@@ -81,7 +82,7 @@ Example: `BC S Install <software> on <device>` → impact=medium, urgency=low, s
    jq -c --arg tid "GMAIL_THREAD_ID" 'select(.source_email_thread_id == $tid)' \
      6-tasks/_data/tasks.ndjson 6-tasks/_data/tasks-archive.ndjson
    ```
-   Match against the archive too — a previously-completed task on the same thread usually means the email should be unlabeled, not re-tasked.
+   Match against the archive too — a previously-completed task on the same thread usually means the email should be unstarred, not re-tasked.
 
    **Layer 2 — normalized email subject (fallback when there's no thread ID, or Layer 1 missed).** Strip any `Re:` / `Fwd:` prefix, lowercase, then exact-match against existing `source_email_subject` values:
    ```bash
@@ -138,5 +139,22 @@ Example: `BC S Install <software> on <device>` → impact=medium, urgency=low, s
     ```
 
     On error: print `🟡 Trello render failed (non-blocking): <error>` and continue. If `TRELLO_DASHBOARD_BOARD_ID` is NOT set, skip this step.
+
+## Recurring tasks
+
+When the user describes a job that comes round on a schedule ("every month", "every other Friday"), add a rule instead of a task. If it is something they want to do often, with no date it must be finished by, offer a habit instead.
+
+1. Work out `every` + `unit` (`day`, `week`, `month`), the first due date (`start`), and the task's own fields. Ask only for the first due date if it is unclear.
+2. Append the rule, with today's date as `created`:
+   ```bash
+   jq -cn --arg id "rec-short-name" --arg start "YYYY-MM-DD" --arg created "YYYY-MM-DD" --arg desc "..." \
+     '{id:$id, active:true, every:1, unit:"month", start:$start, lead_days:2, created:$created,
+       task:{description:$desc, size:"S", location:"PC", impact:"medium", urgency:"medium", agent_doable:"no", area:null}}' \
+     >> 6-tasks/_data/recurring.ndjson
+   ```
+3. Run `python3 automations/scripts/recurring_tasks.py`, which makes the first task now if it is already due to appear.
+4. Commit `6-tasks/_data/` as in step 9 and say when the first task is due.
+
+To stop one, set `active` to `false` on its rule with `jq`.
 
 IMPORTANT: All NDJSON writes must use `jq` — never raw string appends, `echo >>`, or `sed` on structured data.

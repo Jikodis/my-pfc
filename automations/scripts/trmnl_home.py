@@ -14,9 +14,9 @@ Band → plugin (the playlist order matches the page, top to bottom: Today, then
 This quarter, then Always):
 
     Body first      pfc-pulse          verdict, three stats, levers off target
-    The 2+1         pfc-today          the why line, the picks, what needs you
-    Habits          pfc-habits         logged count, what is still to log
-    Week            pfc-week           seven days, three events each
+    Pick from these pfc-today          the why line, the task menu, what needs you
+    Habits          pfc-habits         done count, each habit's state, one hand-rated line
+    Week            pfc-week           multi-day events as banners, seven days, five events each
     Focuses         pfc-focus          red count, the tiers with greens folded
     Projects        pfc-projects       active projects, percent and next task
     Trends          pfc-trends         the last 30 days, greens folded
@@ -37,9 +37,12 @@ LIGHT_ORDER = {"red": 0, "yellow": 1, "green": 2}
 # Row caps: what a full view shows before the rest becomes "N more".
 LEVER_ROWS = 4
 NEEDS_ROWS = 3
+BACK_TITLE = 45  # the back burner sits in the narrow column
 PROJECT_ROWS = 3
 AREA_ROWS = 6
-WEEK_EVENTS = 3  # the web Week band shows three a day, the rest folded
+WEEK_EVENTS = 5  # more than the web band's three: the wall cannot unfold "2 more"
+WEEK_BANNERS = 2  # multi-day all-day events, shown once above the grid
+WEEK_TITLE = 40  # two wrapped lines in a quarter-width column
 
 
 def _word(light):
@@ -123,45 +126,48 @@ def build_pfc_body(env, today):
     return body_payload(_home(env, today))
 
 
-# ── The 2+1 ───────────────────────────────────────────────────────────────────
+# ── Pick from these ───────────────────────────────────────────────────────────
 
 
-def _pick_rows(picks, overdue):
-    if not picks:
-        return []
-    out = [(f"Pick {i}", p) for i, p in enumerate(picks["critical"], 1)]
-    if picks.get("bonus"):
-        out.append(("Bonus", picks["bonus"]))
-    return [{"kind": kind, "title": _txt(p["title"], 90), "done": bool(p["done"]),
-             # An overdue pick carries its date here instead of a second row under What needs you.
-             "note": overdue.get(p["title"]) or _txt(" > ".join(p.get("why") or []), 60)}
-            for kind, p in out]
+def _dated(why, iso):
+    return _txt(f"{why} {_short_date(iso)}" if iso else why)
+
+
+def _menu_note(row, *first):
+    """What sits under a menu row: `first`, then its deadline; else why it matters."""
+    flag = row.get("flag")
+    parts = [*first, *([_dated(flag["why"], flag["date"])] if flag else [])]
+    return _txt(", ".join(parts) if parts else " > ".join(row.get("why") or []), 60)
 
 
 def tasks_payload(h):
-    overdue = {n["title"]: _txt(f"{n['why']} {_short_date(n['date'])}" if n.get("date") else n["why"])
-               for n in h["needs_you"]}
-    picks = _pick_rows(h["picks"], overdue)
-    shown = {p["title"] for p in (h["picks"] or {}).get("critical", [])} | (
-        {h["picks"]["bonus"]["title"]} if h["picks"] and h["picks"].get("bonus") else set())
-    needs = [{"title": _txt(n["title"], 80), "why": overdue[n["title"]]}
-             for n in h["needs_you"] if n["title"] not in shown]
-    if h.get("due_review"):
-        needs.append({"title": _txt(f"Review due: {h['due_review']['label']}", 80), "why": ""})
+    """The web's Pick from these band. Read-only, and no counts of what is unfinished."""
+    menu = h["menu"]
+    # A menu row carries its own deadline, so it is not listed again here.
+    needs = [{"title": _txt(n["title"], 80), "why": _dated(n["why"], n.get("date"))}
+             for n in h["needs_you"] if not n.get("on_menu")]
+    review = h.get("review")
+    if review:
+        rows = [r["title"] for s in review["sections"] if s["kind"] == "choices" for r in s["rows"]]
+        needs.append({"title": _txt(review["label"] if review.get("big") else f"Review: {review['label']}", 80),
+                      "why": _txt("; ".join(rows), 80)})
     look = h.get("tour_look")
     if look:
         needs.append({"title": _txt(f"Look at: {look['title']}", 80), "why": _txt(look.get("detail"))})
     fod = h.get("focus_of_day")
     why = " > ".join(_txt(x) for x in ([fod["title"], fod.get("vision"), fod.get("value")] if fod else []) if x)
-    return {**_base(h, "The 2+1"),
+    tomorrow = h.get("tomorrow_menu")
+    return {**_base(h, "Pick from these"),
             "why": why,
-            "picks": picks,
-            "picks_note": "" if picks else ("No picks were set today." if h["evening"] else "No picks set yet."),
-            "done": sum(1 for p in picks if p["done"]),
-            "total": len(picks),
+            "on_it": [{"title": _txt(r["title"], 90),
+                       "note": _menu_note(r, *(["from yesterday"] if r["from_yesterday"] else []))}
+                      for r in menu["on_it"]],
+            "menu": [{"title": _txt(r["title"], 90), "note": _menu_note(r)} for r in menu["ranked"]],
+            "back": [{"title": _txt(r["title"], BACK_TITLE), "note": _menu_note(r, r["label"])} for r in menu["back"]],
+            "menu_note": "" if menu["ranked"] or menu["back"] else "Nothing to pick.",
             "evening": bool(h["evening"]),
-            "tomorrow_label": f"Tomorrow, {_short_date(h['pick_date'])}" if h["evening"] else "",
-            "tomorrow": _pick_rows(h["tomorrow_picks"], {}) if h["evening"] else [],
+            "tomorrow_label": f"Tomorrow, {_short_date(tomorrow['date'])}" if tomorrow else "",
+            "tomorrow": [_txt(r["title"], 60) for r in tomorrow["on_it"] + tomorrow["ranked"]] if tomorrow else [],
             "needs": needs[:NEEDS_ROWS],
             "needs_more": max(len(needs) - NEEDS_ROWS, 0),
             "handoffs": len(h["handoffs"])}
@@ -174,20 +180,30 @@ def build_pfc_today(env, today):
 # ── Habits ────────────────────────────────────────────────────────────────────
 
 
+HABIT_STATE_WORD = {"done": "Done", "not_yet": "Not yet", "not_done": "Not done", "no_data": "No data"}
+
+
+def _hand(hh):
+    """The one hand-rated habit of the day with the light you set (shape + word), or None."""
+    if not hh:
+        return None
+    lit = bool(hh.get("light"))
+    return {"title": _txt(hh["title"], 32), "has_light": lit, "status": _word(hh["light"]) if lit else "",
+            "age": _txt(hh.get("age") or "not rated yet")}
+
+
 def habits_payload(h):
+    """The web Habits band: every measured daily habit with its state word, the monthly
+    line, and the one hand-rated habit of the day."""
     daily = [r for r in h["habits"] if r["cadence"] == "daily"]
     monthly = [r for r in h["habits"] if r["cadence"] == "monthly"]
-    todo = [{"title": _txt(r["title"], 32), "yesterday": bool(r["logged_yesterday"])}
-            for r in daily if not r["logged_today"] and not r["auto_derived"]]
-    month_todo = [_txt(r["title"], 32) for r in monthly if not r["logged_today"] and not r["auto_derived"]]
     return {**_base(h, "Habits"),
-            "logged": sum(1 for r in daily if r["logged_today"]),
+            "logged": sum(1 for r in daily if r["state_today"] == "done"),
             "count": len(daily),
-            "todo": todo,
-            "automatic": sum(1 for r in daily if r["auto_derived"] and not r["logged_today"]),
-            "monthly_logged": sum(1 for r in monthly if r["logged_today"]),
+            "rows": [{"title": _txt(r["title"], 32), "state": HABIT_STATE_WORD[r["state_today"]]} for r in daily],
+            "monthly_logged": sum(1 for r in monthly if r["state_today"] == "done"),
             "monthly_count": len(monthly),
-            "monthly_todo": ", ".join(month_todo)}
+            "hand": _hand(h.get("hand_habit"))}
 
 
 def build_pfc_habits(env, today):
@@ -198,13 +214,22 @@ def build_pfc_habits(env, today):
 
 
 def week_payload(h):
-    days = []
+    """Days with their events, plus `banners`: an all-day event over two or more days shows
+    once above the grid with its dates instead of on every day it covers."""
+    banners, days = {}, []
     for d in h["week"]:
-        evs = d["events"]
+        evs = []
+        for e in d["events"]:
+            if e.get("first") != e.get("last"):
+                banners.setdefault((e["title"], e["first"], e["last"]), {
+                    "title": _txt(e["title"], 60), "range": f"{_short_date(e['first'])} - {_short_date(e['last'])}"})
+            else:
+                evs.append(e)
         days.append({"label": "Today" if d["date"] == h["date"] else _short_date(d["date"]),
-                     "events": [{"time": _clock(e["start"]), "title": _txt(e["title"], 22)} for e in evs[:WEEK_EVENTS]],
+                     "events": [{"time": _clock(e["start"]), "title": _txt(e["title"], WEEK_TITLE)}
+                                for e in evs[:WEEK_EVENTS]],
                      "more": max(len(evs) - WEEK_EVENTS, 0)})
-    return {**_base(h, "Week"), "days": days}
+    return {**_base(h, "Week"), "banners": list(banners.values())[:WEEK_BANNERS], "days": days}
 
 
 def build_pfc_week(env, today):
@@ -215,11 +240,11 @@ def build_pfc_week(env, today):
 
 
 def focus_payload(h):
-    live = [f for f in h["focus"] if not f.get("parked")]
+    live = h["focus"]
     tiers = []
     for key, label in TIER_LABELS:
         rows = h["focuses"].get(key) or []
-        look = _worst_first([f for f in rows if not f.get("parked") and f["light"] != "green"], lambda f: f["light"])
+        look = _worst_first([f for f in rows if f["light"] != "green"], lambda f: f["light"])
         out = []
         for f in look:
             p = f.get("primary") or {}
@@ -227,12 +252,11 @@ def focus_payload(h):
                         "progress": f"{p['completed']} of {p['target']}" if p.get("target") else "",
                         "weeks": f"red {f['weeks_red']} weeks" if f.get("weeks_red", 0) >= 2 else ""})
         tiers.append({"label": label, "rows": out,
-                      "green": sum(1 for f in rows if not f.get("parked") and f["light"] == "green"),
-                      "parked": sum(1 for f in rows if f.get("parked"))})
+                      "green": sum(1 for f in rows if f["light"] == "green")})
     return {**_base(h, "Focuses"),
             "red": sum(1 for f in live if f["status"] == "red"),
             "live": len(live),
-            "repick": ("All six pursuit slots are full and one has been red four weeks or more. Time to re-pick."
+            "repick": ("Every focus slot is full and one has been red four weeks or more. Time to re-pick."
                        if h["repick_nudge"] else ""),
             "tiers": tiers}
 
@@ -247,7 +271,7 @@ def build_pfc_focus(env, today):
 def projects_payload(h):
     active = h["projects"]["active"]
     # pct feeds a `w--[Ncqw]` width class, which only exists for whole numbers 0-100.
-    rows = [{"name": _txt(p["name"], 50), "pct": max(0, min(100, int(round(p["pct"] or 0)))),
+    rows = [{"name": _txt(p["name"], 50), "critical": bool(p.get("critical")), "pct": max(0, min(100, int(round(p["pct"] or 0)))),
              "next": _txt(p["next_task"]["title"], 70) if p.get("next_task") else "",
              "idle": (("stalled, " if p.get("stalled") else "") + f"idle {p['days_idle']} days")
              if p.get("days_idle") is not None else ""}

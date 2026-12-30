@@ -21,6 +21,8 @@ export type HabitRow = {
   run_label: string
   /** True when a script logs this habit, so nothing offers to log it by hand. */
   auto_derived: boolean
+  /** Today's state from its latest log row (`habit_kinds.state`): `no_data` is a day the wearable sent nothing for. */
+  state_today: 'done' | 'not_yet' | 'not_done' | 'no_data'
   /** True when today's latest log row for this habit says done. Computed in web_data.py. */
   logged_today: boolean
   /** The same for yesterday, and true for a habit that had not started by then, so nothing offers to log it. */
@@ -54,8 +56,10 @@ export type FocusStatus = {
   impact: 'high' | 'medium' | 'low'
   urgency: 'high' | 'medium' | 'low'
   parked: boolean
-  /** 'parked' when the focus is parked, 'unknown' when it has no habit to read. */
+  /** 'parked' when the focus is parked, 'unknown' when no vehicle has a light yet. */
   status: Light | 'parked' | 'unknown'
+  /** The average of every vehicle's share, 0 to 1; null when there is nothing to average. */
+  rate: number | null
   primary: FocusHabitRate | null
   supporting: FocusHabitRate[]
   weeks_red: number
@@ -63,17 +67,31 @@ export type FocusStatus = {
 
 /** One task the home page offers, with the areas or values that make it worth doing. */
 export type HomeTask = { id: string; title: string; why: string[] }
-/** A set pick: a task plus whether the day's daily-focus record marks it done. */
-export type HomePick = HomeTask & {
-  done: boolean
-  /** Today's picks only: a deadline inside the needs-you window, so the pick card says it instead of a second row under What needs you. */
-  flag?: { why: string; date: string } | null
+/** A deadline inside the needs-you window, shown on the menu row in place of a second row under What needs you. */
+export type MenuFlag = { why: string; date: string } | null
+/** A chosen task on a day's "On it" line. `from_yesterday`: chosen the day before and not done yet. */
+export type OnItTask = HomeTask & { flag?: MenuFlag; from_yesterday: boolean }
+/**
+ * One day's task menu (`home_data.day_menu`). `stored` says the day's record already holds it.
+ * `ranked` rows come strongest first, `quick` marking a short one; `back` rows are the rotating
+ * back burner, each with the `label` that says why it is shown.
+ */
+export type HomeMenu = {
+  date: string
+  stored: boolean
+  on_it: OnItTask[]
+  ranked: (HomeTask & { flag?: MenuFlag; quick: boolean })[]
+  back: (HomeTask & { flag?: MenuFlag; label: string })[]
 }
-/** A habit as home_data.py lists it: every daily and monthly habit, with its log state. */
-export type HomeHabit = Pick<HabitRow, 'id' | 'title' | 'description' | 'auto_derived' | 'cadence' | 'logged_today' | 'logged_yesterday'> & {
+/** One row of What needs you. `date` is the deadline (ISO) for the page to format. `on_menu`: the task is also on today's menu, so the page shows it only there. */
+export type NeedsYouRow = { kind: string; id: string; title: string; why: string; date: string | null; on_menu?: boolean }
+/** A habit as home_data.py lists it: every measured daily and monthly habit, with its log state. */
+export type HomeHabit = Pick<HabitRow, 'id' | 'title' | 'description' | 'auto_derived' | 'cadence' | 'state_today' | 'logged_today' | 'logged_yesterday'> & {
   /** The page's name for it, acronyms spelled out; `title` is what the other surfaces show. */
   title_plain: string
 }
+/** The one hand-rated habit shown today (`home_data.hand_habit_of_day`): the light is the one you set, null when never answered. */
+export type HandHabit = { id: string; title: string; light: Light | null; set_on: string | null; age: string | null }
 /** A focus row: focus_status.py's status plus the active projects that name its vision. */
 /** Python's call on a red that has held two weeks or more (`home_data.CHRONIC_DAYS`), and the worst such row in its group. */
 export type Chronic = { chronic: boolean; chronic_lead: boolean }
@@ -96,9 +114,9 @@ export type AreaRow = Omit<LightRow, 'light'> & {
 export type AreaSnapshot = { date: string | null; stale: boolean; rows: AreaRow[] }
 /** Free waking hours (168 less the sleep item) against the time items' hours this week. */
 export type Plate = { free: number; committed: number; pct: number | null; light: Light }
-/** `status` is the registry word (`config/project_schema.yaml`): `active`, `on-deck`, `parked`, `done`, `dropped`. */
+/** `status` is the registry word (`config/project_schema.yaml`): `active` or `parked` here. `critical` marks at most two active projects, listed first. */
 export type HomeProject = {
-  id: string; name: string; area: string | null; status: string; pct: number
+  id: string; name: string; area: string | null; status: string; pct: number; critical: boolean
   next_task: { id: string; title: string } | null
   /** Active projects only (`project_gauges.py`): days since the last activity, and Python's call on whether it has stalled. */
   days_idle?: number | null
@@ -107,8 +125,6 @@ export type HomeProject = {
   chronic?: boolean
   chronic_lead?: boolean
 }
-/** `critical_ids` and `bonus_id` are the record's ids as stored, for a write that keeps them. */
-export type HomePicks = { critical: HomePick[]; bonus: HomePick | null; critical_ids: string[]; bonus_id: string | null }
 export type Home = {
   date: string
   evening: boolean
@@ -127,11 +143,16 @@ export type Home = {
   focus: HomeFocus[]
   /** The same focuses by tier, each with its `light` (or `unknown`, `parked`). */
   focuses: Record<'foundation' | 'pursuit' | 'consuming', (HomeFocus & { light: string })[]>
-  /** All six pursuit slots are full and one has been red four weeks or more. */
+  /** Parked and resting focuses, off every list; `label` is `Parked` or `Resting until Mar 1`. */
+  parked_focuses: { id: string; title: string; label: string }[]
+  /** Every pursuit slot with a limit is full and one has been red four weeks or more. */
   repick_nudge: boolean
+  /** Sundays only: ten minutes of the focus whose turn is next (`focus_slots.keep_alive`). */
+  keep_alive: string | null
   focus_of_day: { id: string; title: string; vision: string | null; value: string | null } | null
   projects: { active: HomeProject[]; other: HomeProject[] }
   habits: HomeHabit[]
+  hand_habit: HandHabit | null
   body: {
     sleep_hours: number | null; awake_minutes: number | null; broken_night: boolean
   }
@@ -146,7 +167,7 @@ export type Home = {
       label_plain: string; target_words: string } & Chronic)[]
     verdict_mark: Mark; verdict: string; move: string
   } | null
-  /** How the last 30 days turned out (rating, energy, mood, focus, picks done), red first. Sleep lives in `body`/`pulse`. */
+  /** How the last 30 days turned out (rating, energy, mood, focus, tasks done from the menu), red first. Sleep lives in `body`/`pulse`. */
   trends: { name: string; light: Light; why: string }[]
   rate_target: { date: string; unrated: boolean }
   welcome_back: boolean
@@ -154,21 +175,23 @@ export type Home = {
   anchors: { id: string; title: string }[]
   /** The next seven days from the calendar cache. `start` is an ISO time, or null for an all-day event. */
   week: { date: string; events: { start: string | null; title: string }[] }[]
-  /** `date` is the deadline (ISO) on a deadline row, for the page to format; null otherwise. */
-  /** `in_picks` says the row is also one of today's picks ('critical' or 'bonus'); the page then shows it only on the pick. */
-  needs_you: { kind: string; id: string; title: string; why: string; date: string | null; in_picks?: 'critical' | 'bonus' | null }[]
-  due_review: { id: string; label: string; skill: string | null } | null
-  /** The day the picks step sets: tomorrow from about 6 PM, else today. */
-  pick_date: string
-  /** Today's picks, all day. */
-  picks: HomePicks | null
-  /** Tomorrow's picks, from about 6 PM only (null before then or when none are set). */
-  tomorrow_picks: HomePicks | null
-  /** Suggestions for `pick_date`, kept filled once today's picks are all done. */
-  suggested: HomeTask[]
-  /** Today has at least one critical pick and every one is done, so more work can be pulled in. */
-  all_picks_done: boolean
+  needs_you: NeedsYouRow[]
+  /** The one review up now, as its form (`review_forms.current_review`). */
+  review: Review | null
+  /** Today's menu, all day. */
+  menu: HomeMenu
+  /** Tomorrow's menu, from about 6 PM only. */
+  tomorrow_menu: HomeMenu | null
   handoffs: HomeTask[]
+  /** Each active project's next task, in the Projects band's order. */
+  project_steps: { id: string; title: string; project_id: string; project: string; critical: boolean }[]
+  /** Open task id to the project it is listed under: on Projects, off Tasks and the menu. */
+  project_of: Record<string, string>
+  /** Open tasks for the day job: on Work only. */
+  work_ids: string[]
+  /** When the calendar copy was written and when the Fitbit data last changed, as local time, or null. */
+  week_fetched_at: string | null
+  health_changed_at: string | null
   offer_open_day: boolean
   /** The one thing Python says to look at (a stale life wheel, a red focus, a stalled project), shown under What needs you, or null. */
   tour_look: { kind: 'stale_areas' | 'red_focus' | 'stalled_project'; title: string; detail: string; date: string | null } | null
@@ -212,20 +235,23 @@ export function runPythonJson<T>(scriptRelPath: string, args: string[] = [], tim
   }
 }
 
-/** One row of a `choices` section: a task, a habit, a focus... `detail` may be empty. */
-export type ReviewRow = { id: string; title: string; detail: string }
+/**
+ * One row of a `choices` section: a task, a habit, a focus... `detail` may be empty.
+ * `lines` asks for room for a longer note (the yearly review).
+ */
+export type ReviewRow = { id: string; title: string; detail: string; light?: string; lines?: number }
 /**
  * A review form section (`automations/scripts/review_forms.py`). A `choices` section
  * gives every row the same options, one to pick; `options` empty with `note` true means
- * each row is answered by its note alone. `more` rows did not fit and come back next time.
+ * each row is answered by its note alone.
  */
 export type ReviewSection =
-  | { kind: 'choices'; title: string; options: string[]; rows: ReviewRow[]; note: boolean; hint: string | null; more: number }
+  | { kind: 'choices'; title: string; options: string[]; rows: ReviewRow[]; note: boolean; hint: string | null }
   | { kind: 'prompt'; id: string; question: string; lines: number }
-/** The one due review as a form. `overdue_days` is null for a review never done. */
+/** The one review up now, as a form of at most three rows. */
 export type Review = {
-  id: string; label: string; tier: string | null; overdue_days: number | null
-  due_count: number; intro: string; sections: ReviewSection[]
+  id: string; label: string; tier: string | null; mode: string; big: string | null
+  intro: string; sections: ReviewSection[]
 }
 
 export const getSlipping = () => runPythonJson<SlipItem[]>('automations/scripts/revive_watchlist.py')

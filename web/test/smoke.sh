@@ -68,13 +68,13 @@ check() {  # check <expected code> <route>
   passed=$((passed + 1))
 }
 
-# Every page the UI serves: the one page, Tasks, Review, and the icon.
-for route in / /tasks '/tasks?archive=1' /review /favicon.svg; do
+# Every page the UI serves: the one page, the four tabs, and the icon.
+for route in / /tasks '/tasks?archive=1' /work /projects /review /favicon.svg; do
   check 200 "$route"
 done
 
 # The pages that used to exist are gone, and a path under them is a miss.
-for route in /map /back-on-track /trends /days /habits /focus /projects /records/insights /wiki /search; do
+for route in /map /back-on-track /trends /days /habits /focus /records/insights /wiki /search; do
   check 404 "$route"
 done
 
@@ -249,7 +249,7 @@ fi
 
 # The one page: the eleven bands in page order (Today, This quarter, Always), by their headings.
 HEADINGS=$(perl -0777 -ne 'while (/<section\b([^>]*)>\s*<h2[^>]*>([^<]*)<\/h2>/g) { my ($a, $t) = ($1, $2); print "$t|" }' "$BODY")
-WANT='Body first|The 2+1|Habits|Week|Focuses|Projects|Trends|Areas|Values|Visions|Front of mind|'
+WANT='Body first|Pick from these|Habits|Week|Focuses|Projects|Trends|Areas|Values|Visions|Front of mind|'
 if [ "$HEADINGS" = "$WANT" ] \
   && ! grep -q 'id="tour-start"' "$BODY" && ! grep -q 'data-band="tour-' "$BODY" \
   && grep -q '<title>[^<]*PFC</title>' "$BODY" && ! grep -q '<summary>More</summary>' "$BODY"; then
