@@ -1,8 +1,9 @@
 {%- comment -%}
 PFC Week - mirrors the Week band of the web home page (`/`): seven days from today,
-"Today" first, at most three events a day with the rest counted ("N more"), the same
-fold the page uses. Built from `home_data.build_home` (`trmnl_home.week_payload`), so
-the wall and the page show the same events.
+"Today" first. An all-day event over two or more days shows once above the grid as a
+banner with its dates; every other event sits under its day, at most five a day with the
+rest counted ("N more"). Built from `home_data.build_home` (`trmnl_home.week_payload`),
+so the wall and the page show the same events.
 
 E-ink rules: no emoji, no inline styles, framework classes only. A light is a shape
 plus a word (`status_shape`): square RED, triangle YELLOW, circle GREEN; `status_chip`

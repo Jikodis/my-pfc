@@ -11,6 +11,15 @@ Folder-scoped operational rules for any agent reading or writing in `7-habits/`.
 
 Definitions live in `config/habit_schema.yaml`.
 
+## Two kinds of habit
+
+`automations/scripts/habit_kinds.py` is the one home for this rule.
+
+- **Measured** (the default): it has a log, so it gets a completion rate. A feed writes the log (`auto_derived: true`: a wearable or the calendar), or you do (Log button, Trello tick, chat).
+- **Hand-rated** (`scored: false` plus `item: item-<area>-<slug>`): never logged, never given a rate. Its light is your newest answer for that area item, and it only changes when you answer again. Every surface shows one a day under "How it's going". Use it where "how is it going?" is a more honest question than "did you do it?".
+
+A measured habit's day reads **Done**, **Not yet** (today, no log), **Not done** (a feed's verdict is in and it was no) or **No data** (the wearable sent nothing).
+
 ## Hard rules
 
 1. **Pre-fill from health data, don't ask cold.** When today's day-tracking `health` block already answers a habit (e.g. a tracked workout in `health.workouts` for an exercise habit), present it pre-filled for a one-tap confirm in the check-in instead of asking blind. The habit log stays the source of truth — health data is a prompt, never an auto-write, except for the habits that log themselves (rules 10 and 11).
@@ -19,13 +28,15 @@ Definitions live in `config/habit_schema.yaml`.
 
    **This is a defensible default, not a law — flip it if it doesn't suit you.** Some people log erratically but do the habit reliably, and for them a punishing rate is noise. If that's you, change this rule to "unlogged days drop out of the denominator" and make sure the review and trend skills agree with whichever way you set it. What's *not* defensible is the two halves of the system disagreeing.
 
-   Three things this rule does NOT mean:
+   Four things this rule does NOT mean:
 
    a. **Structurally-unavailable days are still carved out.** A day the habit genuinely could not happen — travel blocking a home-only habit, illness blocking a workout habit, a schedule that makes the habit impossible that day — drops out of *both* numerator and denominator. Mark these with `skipped: true` (see `pfc-log-habit` § skip a structurally unavailable day) or derive them from the schedule; either way they aren't penalized.
 
-   b. **No phantom backfill.** Never write `completed: false` records onto long-blank past days. Absence is interpreted as a miss at *compute time*; it is not stamped into the data. Live check-ins still write real records as the user reports them.
+   b. **A day the wearable sent nothing is not a miss.** The sleep and workout derivers write a skip row (`skipped: true, skip_reason: "no wearable data"`) for every such day up to yesterday, so it comes off the days that count. Your own log for that day replaces it. These rows are the derivers' only; never write one by hand.
 
-   c. **A sustained logging blackout is surfaced as its own line.** When a low rate is mostly unrecorded days rather than logged misses, say so explicitly (e.g. in `/pfc-usage-audit`), so the user can tell "didn't do it" from "didn't log it."
+   c. **No phantom backfill.** Never write `completed: false` records onto long-blank past days. Absence is interpreted as a miss at *compute time*; it is not stamped into the data. Live check-ins still write real records as the user reports them.
+
+   d. **A sustained logging blackout is surfaced as its own line.** When a low rate is mostly unrecorded days rather than logged misses, say so explicitly (e.g. in `/pfc-usage-audit`), so the user can tell "didn't do it" from "didn't log it."
 
 3. **During an active check-in, ask what the user DID.** Don't enumerate yes/no for every tracked habit. Present the unlogged habits as a **TABLE** (one row per habit, columns `Habit | State`) with one prompt above it ("Which of these did you do?"), then log the positives. Never a comma-separated inline list — a run-on list is hard to scan and habits get dropped in it; the row-per-habit layout is what makes a missed habit visible. This table rule holds any time a habit set is shown for confirmation, in any skill. Anything unmentioned **in that active check-in** logs as `completed: false`. Outside of an active check-in, leave entries absent.
 

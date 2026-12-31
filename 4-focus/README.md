@@ -14,16 +14,29 @@ Visions answer *where am I headed*. Habits answer *what's today's rep*. Neither 
 | Tier | What it holds | Cap |
 |---|---|---|
 | 🧱 Foundations | Always-on keystones — the things that have become automatic and hold everything else up | soft ~4 |
-| 🎯 Active Pursuits | This quarter's push — the deliberate, effortful set | **hard 6** |
+| 🎯 Active Pursuits | This quarter's push — the deliberate, effortful set | **one per slot** |
 | 🎧 Currently Consuming | What you're reading / listening to right now | book 1 · podcast 3 · audiobook 1 |
 
-The hard cap of 6 pursuits is the feature, not a limitation. A list of 20 "focuses" is a list of zero. When a 7th thing wants in, something has to be retired, parked, or graduated to a Foundation first.
+A pursuit takes a **slot** (`config/focus.yaml`; rename them or add your own):
+
+| Slot | Holds | For |
+|---|---|---|
+| Always on | 1 | the one thing this quarter is about |
+| Takes turns | 1 | interests that share the slot, about two months each; the others rest |
+| Small moments | 1 | a few minutes at one fixed place |
+| Scheduled | no limit | classes and lessons, which the calendar already limits |
+
+The slots are the feature, not a limitation. A list of 20 "focuses" is a list of zero. When something new wants in, the one in its slot is parked, retired, or graduated to a Foundation first. When a turn is over, the weekly "Not moving" review asks whether to swap or stay four more weeks; nothing swaps by itself.
 
 ## Traffic light
 
-Every focus carries a `status` that is **derived, never hand-typed**: `automations/scripts/focus_status.py` computes it from the primary vehicle habit's trailing-28-day completion rate — 🟢 ≥70% · 🟡 40–69% · 🔴 <40%. Red means **not happening**. A deliberate stop is `parked: true` (renders 🅿️): parked focuses stay on the list, free a pursuit slot, and are exempt from the two-red-weeks forcing function. Deleting is what makes something silently disappear and then resurface six months later as guilt; parking keeps it honest.
+Every focus carries a `status` that is **derived, never hand-typed**: `automations/scripts/focus_status.py` computes the **average of every vehicle's share**: a measured habit's trailing-28-day rate, a hand-rated habit's set light and a project's light (green 1, yellow 0.5, red 0) — 🟢 ≥70% · 🟡 40–69% · 🔴 <40%. Red means **not happening**. A deliberate stop is `parked: true` (it leaves the lists, frees its slot, and shows in one folded line on the web page): parked focuses are exempt from the two-red-weeks forcing function. Deleting is what makes something silently disappear and then resurface six months later as guilt; parking keeps it honest.
 
-Every active foundation and pursuit also declares `habits: [...]` — its **vehicle habits** from `config/habit_schema.yaml`, first one primary. The vehicle is what makes the focus measurable; a focus with no vehicle displays green forever while nothing happens. See [`../docs/habit-mechanics.md`](../docs/habit-mechanics.md).
+Every active foundation and pursuit also declares `habits: [...]` — its **vehicle habits** from `config/habit_schema.yaml` — or `projects: [...]`, when a project is what moves it. Each one counts equally in the light. The vehicle is what makes the focus measurable; a focus with no vehicle displays green forever while nothing happens. See [`../docs/habit-mechanics.md`](../docs/habit-mechanics.md).
+
+## Not moving
+
+Once a week the `not-moving` review shows one thing that is not moving (a pursuit, a project, a habit, or a feature of this system) and one change to try. Used on fewer than five days, it gets a two-week trial, the first one done together. Used more than that, it gets one change, checked after four weeks. Dropping is only suggested after two changes that did not work, or a year unused. Your answers are kept in `data/what-works.ndjson`.
 
 ## Landing — when and where it actually happens
 

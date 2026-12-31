@@ -5,17 +5,17 @@ description: Run the evening check-in workflow. Use when the user says "evening 
 
 # Evening Check-in
 
-**The daily spine.** There is no separate morning ritual and no weekly / monthly ritual check-in — this one workflow closes out today (focus review, habits, ratings), drips the reviews that are due, and pre-commits tomorrow's plan.
+**The daily spine.** There is no separate morning ritual and no weekly / monthly ritual check-in — this one workflow closes out today (focus review, habits, ratings), answers the one review that is up, and pre-commits tomorrow's plan.
 
 Five jobs, in order:
 
 1. Close today — focus review, project status, habits, ratings.
-2. Drip the **rolling reviews** — at most 2 due-and-actionable items (Step 3c).
+2. Answer **the one review up now** — at most 3 rows (Step 3c).
 3. Write the day record.
 4. Refresh the dashboard.
-5. Plan tomorrow — Current Focus trickle, tomorrow's 2+1, anchor-slot annotation (Step 4d).
+5. Plan tomorrow — Current Focus trickle, then a look at tomorrow's task menu (Step 4d).
 
-**With the optional web UI** ([`docs/install/web-ui.md`](../../../docs/install/web-ui.md)), the home page at `http://127.0.0.1:4323/` does jobs 1, 2 and 5 with buttons: the rating card, the Habits band's Log buttons, the one due review, and from 6 PM the 2+1 band's suggestions for tomorrow. Its writes land in the same files this check-in reads: Step 2 asks only about habits not yet logged, Step 4 finds the day's record the page wrote, and Step 4d's "already staged" guard shows tomorrow's picks instead of re-picking them. When the page already rated the day, skip the rating questions in Step 3 and say so in one line.
+**With the optional web UI** ([`docs/install/web-ui.md`](../../../docs/install/web-ui.md)), the home page at `http://127.0.0.1:4323/` does jobs 1, 2 and 5 with buttons: the rating card, the Habits band's Log buttons, the one review, and from 6 PM tomorrow's menu in the Pick from these band. Its writes land in the same files this check-in reads: Step 2 asks only about habits not yet logged, Step 4 finds the day's record the page wrote, and Step 4d shows anything already chosen for tomorrow. When the page already rated the day, skip the rating questions in Step 3 and say so in one line.
 
 ---
 
@@ -93,10 +93,10 @@ If `TRELLO_DASHBOARD_BOARD_ID` is not set in `.env`, skip this step.
 
 ## Step 0c — Reconcile the inbox ↔ task system (fail-safe)
 
-Run the **bidirectional Step 0 reconciliation** from [`pfc-email-triage`](../pfc-email-triage/SKILL.md) — this is where labeled emails enter the task system:
+Run the **bidirectional Step 0 reconciliation** from [`pfc-email-triage`](../pfc-email-triage/SKILL.md) — this is where starred emails enter the task system:
 
-- **Reverse:** every open task linked to an email (`source_email_thread_id`) whose message left the inbox (archived or deleted elsewhere) → mark the task done with `source: "email-sync"` and append to `task_events.ndjson`.
-- **Forward:** every labeled inbox email with no linked task → auto-create a task, priority derived from the label tier, area inferred from the subject, linked by `source_email_thread_id`. Dedup by thread id across live + archive.
+- **Reverse:** every open task linked to an email (`source_email_thread_id`) whose message left the inbox or lost its star → mark the task done with `source: "email-sync"` and append to `task_events.ndjson`.
+- **Forward:** every starred inbox email with no linked task → auto-create a task, priority from the star type, area inferred from the subject, linked by `source_email_thread_id`. Dedup by thread id across live + archive.
 
 Print one-line summaries (`📧 reconciled N task(s)` / `📧 auto-created N task(s)`). On any connector error: `🟡 email reconciliation skipped: <error>` and continue. If no email connector is configured, skip silently.
 
@@ -143,17 +143,17 @@ On a yes, finish tonight's check-in first, then re-run this skill for that date 
 FOCUS=$(jq -c 'select(.date == "YYYY-MM-DD")' 6-tasks/_data/daily-focus.ndjson)
 ```
 
-**If `$FOCUS` is empty (no 2+1 was staged for today):** output one line — `No focus set today.` — and skip to Step 1b. Do not fabricate a checklist.
+**If `$FOCUS` is empty, or its `chosen` list is empty:** output one line — `Nothing was chosen from the menu today.` — and skip to Step 1b. That is a normal day, not a miss: do not list the menu rows that were not chosen. (A record from before the menu holds `critical` and `bonus` ids; read those as the chosen ones.)
 
-**Otherwise,** for each task (critical1, critical2, bonus, project if present), check completion status:
+**Otherwise,** look up each task in `chosen`:
 
 ```bash
-jq -c 'select(.id == "TASK-ID")' 6-tasks/_data/tasks.ndjson
+jq -c 'select(.id == "TASK-ID")' 6-tasks/_data/tasks.ndjson 6-tasks/_data/tasks-archive.ndjson
 ```
 
-Show as a checklist — done or still open. Include the optional `.project` slot if it's set. Surface unfinished tasks without pressure.
+Show as a checklist — done or still open. An unfinished one needs no action: it carries to tomorrow's "On it" line by itself for one day.
 
-**Ask once if anything was actually done that isn't reflected.** Widget completions land in Step 0b; if a focus task still shows open and the user might have finished it without checking the card, ask one line: "Any of these actually done that aren't checked off?" For each yes, route through `pfc-complete-task` so the task, the focus record, and any linked email all update consistently. Ask it even when everything already shows done (extra work may have happened). Skip the question only when zero focus tasks were set today.
+**Ask once if anything was actually done that isn't reflected.** Widget completions land in Step 0b; if a chosen task still shows open and the user might have finished it without checking the card, ask one line: "Any of these actually done that aren't checked off?" For each yes, route through `pfc-complete-task` so the task, its event and any linked email all update consistently. Ask it even when everything already shows done (extra work may have happened). Skip the question only when nothing was chosen today.
 
 ---
 
@@ -198,7 +198,7 @@ awk '
 jq -c 'select(.date == "YYYY-MM-DD")' 7-habits/_data/habits-daily.ndjson
 ```
 
-Show each **due-today** daily habit and whether it's been logged today. For any unlogged habits, ask if completed and offer to log inline.
+Show each **due-today** daily habit you log by hand and whether it's been logged today. Leave out the ones a feed logs (`auto_derived: true`) and the hand-rated ones (`scored: false`): neither is ever asked about here (`7-habits/AGENTS.md` § Two kinds of habit). For any unlogged habits, ask if completed and offer to log inline.
 
 **Show only habits due today.** A dozen daily habits in one nightly table turns the check-in into a chore, and degraded logging corrupts every derived focus light downstream. Build the shown set as:
 
@@ -280,7 +280,7 @@ Do NOT ask about sickness. Do NOT ask about sleep (auto-fetched in Step 0a). Do 
 After ratings are captured, offer a brief interpretation tied to today's observables, OR probe with one question when no signal is obvious. The point is to help the user notice the driver — not lecture, not narrate.
 
 **Observables to scan (already in hand from earlier steps):**
-- Focus completion ratio (Step 1: critical+bonus done / total)
+- Chosen tasks done (Step 1: done / chosen)
 - Manual habit completion (Step 2: done / tracked-manual)
 - `hyperfocused` (Step 3 answers)
 - Project velocity flags (Step 1b: any 🟡 or 🔴)
@@ -305,104 +305,19 @@ If the user answers, append the answer to `evening_notes` (concatenated with the
 
 ---
 
-## Step 3c — Rolling reviews
+## Step 3c — The one review
 
-The old weekly / monthly / quarterly ritual check-ins are gone. Their review work is a **rolling ledger** (`data/review-ledger.ndjson`) that drips through the evening check-in — at most **2 items per night**, and only when something is genuinely due AND has something to act on. A no-review night stays as fast as any other; the ledger just re-checks tomorrow. `/pfc-review` runs the same ledger one review at a time when reviews have piled up.
-
-**Never surface more than 2. Never surface a due item whose gate is empty.** A due-but-empty-gate item silently passes (not shown, not stamped) and re-checks next night.
-
-**What this step is NOT:** it does not re-implement any review workflow, and it does not build the forms: `/pfc-review` runs each surfaced review as a short form from `automations/scripts/review_forms.py`, the same form the web UI's `/review` page shows. The `gate()` block below is this step's own quicker test of whether a review has something to act on; some gates always pass, and `/pfc-review` still skips a review whose form turns out to have nothing to ask. Each surfaced item is a one-line pointer at the **owning skill** — the user runs that skill (or you offer to) if they want to act now. This step's job is to *notice what's due and point*, then stamp.
-
-### 1. Compute gated candidates (due AND something to act on), most-overdue first, capped 2
-
-Paste this whole block — it defines the gates, computes due items, filters to gate-non-empty, and prints the ≤2 to surface. Every gate fails safe to empty (missing file or script error → no crash, the item just doesn't surface).
+Reviews run one at a time on every surface; the evening check-in shows the same one.
 
 ```bash
-TODAY=$(TZ="${LOCAL_TZ:-America/Denver}" date '+%Y-%m-%d')
-
-gate() {  # echoes a short reason if there's something to act on; empty otherwise
-  case "$1" in
-    stale-task-triage) python3 automations/scripts/revive_watchlist.py --today "$TODAY" 2>/dev/null | jq -e 'length > 0' >/dev/null 2>&1 && echo "slipped items" ;;
-    tasks-missing-area) jq -c 'select(.status=="open" and ((.area//null)==null) and ((.project//"none")=="none"))' 6-tasks/_data/tasks.ndjson 2>/dev/null | grep -q . && echo "tasks missing area" ;;
-    focus-accuracy) jq -c 'select(.tier=="pursuit" and .retired_date==null and ((.landing//"")==""))' 4-focus/_data/focus.ndjson 2>/dev/null | grep -q . && echo "pursuit missing landing" || echo "weekly focus eyeball" ;;
-    vision-relevance) ls 3-visions/*.md 2>/dev/null | grep -qv "README\|_template\|AGENTS\|CLAUDE" && echo "eyeball one vision" ;;
-    habit-rate) echo "check trailing-7 habit rates" ;;
-    values-alignment) jq -c 'select(.active==true and ((.values//[])|length==0))' 5-projects/_data/projects.ndjson 2>/dev/null | grep -q . && echo "project missing values" ;;
-    day-trend-peek) [ "$(jq -rc 'select(.rating!=null)|.date' data/day-tracking.ndjson 2>/dev/null | tail -7 | wc -l)" -ge 5 ] && echo "trend peek" ;;
-    hypotheses-review) CUT=$(date -d '14 days ago' '+%Y-%m-%d' 2>/dev/null); jq -c --arg c "$CUT" 'select(.status=="active" and ((.last_reviewed // "") < $c))' data/hypotheses.ndjson 2>/dev/null | grep -q . && echo "active hypotheses not reviewed in 14d" ;;
-    life-wheel) echo "rate life areas" ;;
-    household-status) [ -f 2-areas/_data/household-status.ndjson ] && echo "rate house areas" ;;
-    project-progress) jq -c 'select(.active==true)' 5-projects/_data/projects.ndjson 2>/dev/null | grep -q . && echo "review active projects" ;;
-    vision-activation) echo "lean-in / let-rest per vision" ;;
-    monthly-habits) grep -q "monthly_habits:" config/habit_schema.yaml 2>/dev/null && echo "monthly habit rates" ;;
-    insights-review) jq -c 'select(.status=="active")' data/insights.ndjson 2>/dev/null | grep -q . && echo "unreviewed insights" ;;
-    findings-alignment) jq -c 'select(.status=="active")' data/findings.ndjson 2>/dev/null | grep -q . && echo "cross-check active findings" ;;
-    trend-analysis) echo "deeper trend pass" ;;
-    revive-outcomes) echo "revive outcomes ≥30d" ;;
-    usage-audit) echo "usage check" ;;
-    focus-repick|vision-brainstorm|strengths-refresh) echo "quarter turned" ;;
-  esac
-}
-
-# Emit "overdue_days<TAB>id<TAB>label<TAB>tier" for items past cadence, most-overdue first,
-# then keep only gate-non-empty items and take the top 2.
-jq -rc --arg t "$TODAY" '
-  ( ($t | strptime("%Y-%m-%d") | mktime) as $now
-  | (.last_done | strptime("%Y-%m-%d") | mktime) as $ld
-  | (($now - $ld) / 86400 | floor) as $age
-  | select($age >= .cadence_days)
-  | [ ($age - .cadence_days), .id, .label, .tier ] | @tsv )
-' data/review-ledger.ndjson | sort -rn -k1,1 | \
-while IFS=$'\t' read -r overdue id label tier; do
-  reason=$(gate "$id")
-  [ -n "$reason" ] && printf '%s\t%s\t%s\t%s\n' "$id" "$label" "$tier" "$reason"
-done | head -2
+python3 automations/scripts/review_forms.py
 ```
 
-**If the output is empty** → print exactly `No reviews due tonight.` and skip straight to Step 4. Do not manufacture a review.
+- **`null`** → print exactly `No reviews due tonight.` and go to Step 4. Do not make one up.
+- **A review** → show its form and apply the answers with `/pfc-review` (Mode A, steps 2 to 4): at most 3 rows, answered in one reply. It applies, stamps and commits on its own.
+- "Not tonight", or no answer → move on. Do not stamp it; it is up again next time.
 
-### 2. Surface each (≤2) — one line pointing at the owning skill
-
-For each surfaced `id → label → tier → reason`, print ONE line: the label, why it's up (`reason`), and the skill or action to run. Point; don't run the workflow inline unless the user says go. Owning-skill map:
-
-| id | Owning skill / action to point at |
-|---|---|
-| `stale-task-triage` | `/pfc-revive` — walk the slipped watchlist |
-| `tasks-missing-area` | assign an area to the flagged open tasks (`tasks.ndjson` / `/pfc-add-task` shape) |
-| `focus-accuracy` | `/pfc-focus` — derived lights + landings; the four-way choice for anything red 2+ weeks (see `/pfc-review` § focus-accuracy) |
-| `vision-relevance` | open one file in `3-visions/` and sanity-check it still fits |
-| `habit-rate` | show trailing-7 completion per habit (from `7-habits/_data/habits-daily.ndjson`), then step any `ramp` frequencies — see `/pfc-review` § habit-rate |
-| `values-alignment` | add `values` to the flagged active project(s) in `projects.ndjson` |
-| `day-trend-peek` | quick eyeball of the last 7 day ratings (light `/pfc-analyze-trends`) |
-| `hypotheses-review` | review active hypotheses in `data/hypotheses.ndjson` — update `last_reviewed`; graduate to a finding if the bar is met (n≥30, \|r\|≥0.3, p<0.01, or a clear lived-experience pattern). **Never auto-archive** — surface it, the user decides |
-| `life-wheel` | rate the life areas (updates `2-areas/_data/life-wheel.ndjson`) |
-| `household-status` | rate each house area (updates `2-areas/_data/household-status.ndjson`); create tasks for anything red |
-| `project-progress` | `/pfc-summarize-project` per active project |
-| `vision-activation` | `/pfc-focus` — lean in or let rest, per vision |
-| `monthly-habits` | show monthly-habit completion (`7-habits/_data/habits-monthly.ndjson`) |
-| `insights-review` | `/pfc-insights` — triage active insights |
-| `findings-alignment` | cross-check active findings (`data/findings.ndjson`) against values, projects, and habits; supersede anything life has moved past |
-| `trend-analysis` | `/pfc-analyze-trends` — full statistical pass |
-| `revive-outcomes` | `/pfc-revive --review-outcomes` — outcomes of revived items ≥30d old |
-| `usage-audit` | `/pfc-usage-audit` — is the system being used: data freshness, logging gaps, unused surfaces |
-| `focus-repick` | `/pfc-focus` — quarterly re-pick |
-| `vision-brainstorm` | `/pfc-vision-brainstorm` — dump what you want, then triage into visions / projects / focuses / habits |
-| `strengths-refresh` | re-read `0-me/profile.md` (and any deeper personality / psychology files) and update what no longer fits |
-
-Keep it soft — observation plus one low-friction next step. If the user engages (runs the skill, or says "did it" / "skip it this cycle"), that item is **engaged** → stamp it. If the user ignores it, do NOT stamp — it re-surfaces on cadence.
-
-### 3. Stamp `last_done` on engaged items
-
-For each engaged id, stamp today via the atomic temp pattern — one call per id:
-
-```bash
-ID="<engaged-id>"
-tmp=data/.jq_update.tmp
-jq -c --arg id "$ID" --arg t "$TODAY" 'if .id==$id then .last_done=$t else . end' \
-  data/review-ledger.ndjson > "$tmp" && mv "$tmp" data/review-ledger.ndjson
-```
-
-Do not stamp an item the user ignored, and never stamp a due-but-empty-gate item (it never surfaced).
+Never show a second review, how many are due, or how late one is.
 
 ---
 
@@ -473,7 +388,7 @@ jq -cn \
 
 ## Step 4b — Refresh Trello dashboard (fail-safe)
 
-The completion-pull half of the Trello sync already ran in **Step 0b**. This step re-renders so the board reflects today's writes. No card is moved by hand: `✅ The 2+1` is rendered from the day's `daily-focus.ndjson` record, so tomorrow's picks show up there and an unfinished pick returns to `✅ Tasks` on the next render.
+The completion-pull half of the Trello sync already ran in **Step 0b**. This step re-renders so the board reflects today's writes. No card is moved by hand: `🍽️ Pick from these` is rendered from the day's menu, and from 6 PM it also shows tomorrow's.
 
 **This step is fail-safe:** any error here is logged but does not block the commit step. If Trello is down, the check-in still records normally.
 
@@ -496,7 +411,7 @@ The completion-pull half of the Trello sync already ran in **Step 0b**. This ste
 
 ## Step 4d — Plan tomorrow
 
-Three durable planning jobs — trickle the quarter's Current Focus into view, pick tomorrow's 2+1, annotate tomorrow's anchor slot — so tomorrow's plan is pre-committed tonight instead of improvised in the morning.
+Two jobs — trickle the quarter's Current Focus into view, then show tomorrow's task menu — so the choice can be made tonight if the user wants to. Choosing is optional: the menu is there in the morning either way.
 
 ```bash
 TOMORROW=$(TZ="${LOCAL_TZ:-America/Denver}" date -d tomorrow '+%Y-%m-%d')
@@ -504,7 +419,7 @@ TOMORROW=$(TZ="${LOCAL_TZ:-America/Denver}" date -d tomorrow '+%Y-%m-%d')
 
 Use `$TOMORROW` everywhere below — never `$TARGET_DATE` (tonight's date, already closed out above) and never the raw `currentDate`.
 
-**Wide-open-day check (runs first).** Before the 2+1 flow, test whether tomorrow is a wide-open day — the shape that reliably produces one accomplished thing out of ten. Two conditions, both required:
+**Wide-open-day check (runs first).** Before the menu, test whether tomorrow is a wide-open day — the shape that reliably produces one accomplished thing out of ten. Two conditions, both required:
 
 1. `TZ="${LOCAL_TZ:-America/Denver}" date -d "$TOMORROW" '+%A'` is Saturday or Sunday, or tomorrow is a holiday / known PTO day.
 2. `list_events` for `$TOMORROW` (all in-scope calendars) shows **under ~2 hours** of hard commitments — timed, opaque, non-all-day events.
@@ -513,7 +428,7 @@ If both hold, offer it as a single line and let the user decide:
 
 > 🟡 Tomorrow looks wide open — 1h of commitments on a Saturday. Want me to build an open-day plan now? (`/pfc-plan-open-day $TOMORROW`)
 
-**If they say yes: invoke `pfc-plan-open-day` for `$TOMORROW` and skip the rest of Step 4d entirely** — no separate 2+1 pick, no anchor annotation. That skill folds tomorrow's anchor instance into the day's chain of blocks.
+**If they say yes: invoke `pfc-plan-open-day` for `$TOMORROW` and skip the rest of Step 4d entirely** — on that day the whole day is the plan.
 
 If they say no, or either condition fails, continue with the normal flow below.
 
@@ -521,135 +436,44 @@ Why this lives here and not in a morning ritual: a morning intention to run the 
 
 ### Current Focus trickle (read-only)
 
-Display what the user has chosen to be on this quarter *before* picking tomorrow's 2+1, so the picks are made with the quarter's focuses in view. Keeping a focus in perception is what keeps a long-running interest alive between the days you actually touch it.
+Display what the user has chosen to be on this quarter *before* tomorrow's menu, so any choice is made with the quarter's focuses in view. Keeping a focus in perception is what keeps a long-running interest alive between the days you actually touch it.
 
 ```bash
 python3 automations/scripts/focus_status.py --write
 ```
 
-Show as one compact table — `Code | ● | Focus | Rate | Landing` — grouped by tier (🧱 Foundations first, then 🎯 Active Pursuits), sorted by `code` within each group. `●` is 🟢/🟡/🔴, or 🅿️ for parked. `Rate` is the primary vehicle's `<completed> of <target>`.
+Show as one compact table — `Code | ● | Focus | Rate | Landing` — grouped by tier (🧱 Foundations first, then 🎯 Active Pursuits), sorted by `code` within each group. `●` is 🟢/🟡/🔴; leave parked and resting ones out. `Rate` is the primary vehicle's `<completed> of <target>`.
 
 Print each focus's linked vision slug beside it when `link.type == "vision"` — identity is what keeps a long-running interest alive, and the vision line is the identity statement ("become a musician," not "practice guitar").
 
-One line if nothing's off; note in a single line if a pursuit is 🔴 or has no landing. Don't turn this into a to-do — it's a reminder of trajectory. If any focus has `weeks_red >= 2`, note it in **one line** and point at `/pfc-focus` — do NOT run the four-way choice here. That belongs to the weekly `focus-accuracy` review; running it nightly makes it wallpaper. Full management is `/pfc-focus`.
+One line if nothing's off; note in a single line if a pursuit is 🔴 or has no landing. Don't turn this into a to-do — it's a reminder of trajectory. If any focus has `weeks_red >= 2`, note it in **one line** and point at `/pfc-focus` — do NOT run the four-way choice here. That belongs to `/pfc-focus`; running it nightly makes it wallpaper. Full management is `/pfc-focus`.
 
-**Back on track — one focus per night.** After the trickle table, when any focus is 🔴 or 🟡, pick exactly **one** and propose a single lowest-friction re-entry step for tomorrow. Selection: 🔴 before 🟡; rotate deterministically within that ordering (sort off-track focuses by status then title; index = day-of-month mod count) so consecutive nights spread across the set instead of hammering one item. The step comes from the focus's **landing anchor** — it is the external start trigger, not a discipline ask: "Guitar is 🔴 — want 10 minutes at the guitar tomorrow lunch, music on before you sit down?" If the user takes it and it's task-shaped, offer it as tomorrow's **bonus slot** in the 2+1 pick below (never a critical slot — recovery rides along, it doesn't displace). One item, one line, one offer, drop it silently on a no — never walk the full red list here; that's `/pfc-focus` and the weekly review. Skip entirely when nothing is off. The TRMNL `pfc-back-on-track` screen shows the whole off-track set ambiently; this step's job is converting one row of it into motion.
+**Back on track — one focus per night.** After the trickle table, when any focus is 🔴 or 🟡, pick exactly **one** and propose a single lowest-friction re-entry step for tomorrow. Selection: 🔴 before 🟡; rotate deterministically within that ordering (sort off-track focuses by status then title; index = day-of-month mod count) so consecutive nights spread across the set instead of hammering one item. The step comes from the focus's **landing anchor** — it is the external start trigger, not a discipline ask: "Guitar is 🔴 — want 10 minutes at the guitar tomorrow lunch, music on before you sit down?" If the user takes it and it's task-shaped, add it with `pfc-add-task` and choose it for tomorrow (below). One item, one line, one offer, drop it silently on a no — never walk the full red list here; that's `/pfc-focus` and the weekly review. Skip entirely when nothing is off. The TRMNL `pfc-back-on-track` screen shows the whole off-track set ambiently; this step's job is converting one row of it into motion.
 
-### Guard — already staged
+### Tomorrow's menu
 
-```bash
-jq -c --arg d "$TOMORROW" 'select(.date == $d)' 6-tasks/_data/daily-focus.ndjson
-```
-
-If a record exists, show it and skip straight to Step 5 (Commit) — do not duplicate or re-pick.
-
-### Pick tomorrow's 2+1 (+ optional project slot)
-
-If not already set, check for carry-forwards from tonight's date — the record reviewed in Step 1 (`$TARGET_DATE`) is the "yesterday" relative to `$TOMORROW`:
+The menu is built by rule, the same for every surface (`automations/scripts/task_menu.py`): up to five ranked tasks, up to three from the back burner, each resting after three days in view. Never rank by hand and never add rows.
 
 ```bash
-jq -c --arg d "$TARGET_DATE" 'select(.date == $d)' 6-tasks/_data/daily-focus.ndjson
+python3 automations/scripts/web_data.py --home | jq '.tomorrow_menu'
 ```
 
-**Carry-forward rule:** unfinished tasks from `$TARGET_DATE` auto-carry to `$TOMORROW`. Show them pre-selected and ask to confirm or swap. Only prompt for fresh picks if no carry-forwards exist.
+It is filled from about 6 PM; before that it is `null`, so say `Tomorrow's menu shows after 6 PM.` and go to Step 5.
 
-Pull candidates, **excluding project tasks** (they get the optional 4th slot):
+Print one numbered table (`# | Task | Why here`), titles only, never ids, in three groups: **On it tomorrow** (`on_it`, already chosen or carried from today), **Pick from these** (`ranked`), **From the back burner** (`back`, with its `label`). Then ask once: *"Want to choose any for tomorrow? A number is enough, or leave it."*
+
+For each number, take that row's `id`:
 
 ```bash
-jq -c 'select(.status == "open" and (.project // "none") == "none" and (.deferred // false) == false)' 6-tasks/_data/tasks.ndjson | head -15
+python3 automations/scripts/web_write.py choose "$TOMORROW" TASK-ID            # "I'll do this"
+python3 automations/scripts/web_write.py skip-suggestion "$TOMORROW" TASK-ID   # "Not today"
 ```
 
-Project tasks are pre-planned work and do NOT compete with standalone tasks for the 2 critical slots.
+Each saves, commits and pushes by itself, and refuses while its data file has uncommitted edits, so **run Step 5 first, then these**. No answer means nothing is chosen, and that is fine: never choose for the user, and never count what was left.
 
-**Never offer a `deferred: true` task.** The user parked it — it's still open work, but they've said "not now, stop offering it." Deferred tasks stay out of every pick pool and out of the slippage watchlist until they ask for it back; don't nudge, don't count it as slipping. See `pfc-pick-tasks` Step 1.
+**Size against the day.** If tomorrow's free windows (`0-me/schedule-patterns.md`, `docs/calendar-scheduling.md` § Focus-task scheduling) are mostly blocked and the user chooses an L or XL task, say so in one line and offer to break it down.
 
-**Exclude tasks already on the calendar on or after `$TOMORROW`** — they're already committed to a time. Tasks whose calendar event is *before* `$TOMORROW` and still open (overdue) DO stay in the pool. See `pfc-pick-tasks` for the fetch + filter recipe.
-
-Suggest based on impact/urgency, then let the user pick 2 critical + 1 bonus.
-
-**Top-priority tasks surface every day.** Rank the pool by `priority` (AA > AB/BA > … > CC; fall back to impact + urgency when unset) and always surface the top items regardless of tomorrow's day of week — including days the user usually rests. Day-of-week suitability may shape which *lower-priority* task rounds out the bonus slot; it must never keep a top-priority task off the list.
-
-**Optional 4th slot — project task.** After the 2+1 is set, ask: "Add a project task as a 4th focus slot tomorrow? (yes / no / which project)". If yes, pull the **next-up** open task per project (lowest `sequence`, treating null as last):
-
-```bash
-jq -cs '
-  map(select(.status == "open" and .project != "none"))
-  | group_by(.project)
-  | map(sort_by(.sequence // 999999) | .[0])
-  | .[]
-' 6-tasks/_data/tasks.ndjson
-```
-
-This surfaces one task per project — the one that's actually next given dependency order. Skip the prompt if the result is empty.
-
-**Respect the user's available windows when suggesting.** Personal tasks only land in the free windows declared in `0-me/schedule-patterns.md` (see `docs/calendar-scheduling.md` § Focus-task scheduling). Check **tomorrow's** day-of-week, not tonight's. If tomorrow's personal windows are mostly blocked, say so and prefer smaller tasks — don't pick an XL personal task for a day with 30 free minutes.
-
-Log the focus record (omit `project` if no 4th slot was chosen):
-
-```bash
-jq -cn \
-  --arg date "$TOMORROW" \
-  --arg c1 "TASK-ID-1" \
-  --arg c2 "TASK-ID-2" \
-  --arg bonus "TASK-ID-3" \
-  --arg proj "TASK-ID-4-or-empty" \
-  '{date: $date, critical: [$c1, $c2], bonus: $bonus, completed: [], bonus_completed: false}
-   + (if $proj == "" then {} else {project: $proj, project_completed: false} end)' \
-  >> 6-tasks/_data/daily-focus.ndjson
-```
-
-Never pull tasks from the calendar — calendar events are already built into the day.
-
-### Annotate tomorrow's anchor slot
-
-The 2+1 lives on **one recurring daily anchor event** — a single ~30-minute slot per day that already exists on the calendar. This step annotates **tomorrow's instance** with tomorrow's pre-committed tasks. Do NOT create per-task calendar events, and do NOT invoke `pfc-schedule-focus` from here.
-
-**Anchor principle:** the slot is anchored to a *running state*, not a clock time — it bends out of something already happening (the end of the workday, right after exercise, right after a fixed weekly commitment). The clock time on the recurring event is just the usual case; the running state is the rule. If the anchoring activity moves, the slot moves with it. See `docs/calendar-scheduling.md` § the anchor rule.
-
-Example shape (each user sets their own in the recurring events — one per distinct trigger):
-
-| Day | Slot | Running state it bends out of |
-|---|---|---|
-| Weekdays | late afternoon, 30 min | end of the workday |
-| Saturday | morning, 30 min | right after the morning workout |
-| Sunday | afternoon, 30 min | after the day's fixed commitment |
-
-**Slot-loss rule:** if a real conflict eats the slot *on the day*, that window is lost — no make-up, no rescheduling in the moment, otherwise the user spends the slot rescheduling the slot. Never drag the **recurring series** to dodge a conflict. This is about the live window only: the night before, a single colliding instance still gets moved to the nearest anchor-able slot and annotated (see below), and the 2+1 is always pre-committed regardless.
-
-**What to do:**
-
-1. Determine which anchor applies to `$TOMORROW`: `TZ="${LOCAL_TZ:-America/Denver}" date -d "$TOMORROW" '+%A'`.
-2. Find tomorrow's recurring anchor event via `mcp__claude_ai_Google_Calendar__list_events` with a tight window around the expected slot, dated `$TOMORROW`. If a day has two alternating anchor events (biweekly pairs offset by phase), widen the window and take whichever instance exists that week.
-3. **Check for a one-off collision first — then MOVE the anchor, never delete it.** If a one-off event (an appointment, a game, a birthday — anything that isn't the anchor itself or a transparent / all-day marker) overlaps tomorrow's slot, **`update_event` tomorrow's instance to the next free slot that bends out of a running state** — the end of the colliding event is usually the right anchor (post-game, post-appointment). Annotate it exactly as in step 4, and add one line to the description naming what it moved off and why. Print `🟡 anchor moved to <time> tomorrow — <event> sits on the usual slot.`
-
-   **Never `delete_event` an anchor instance, and never skip the 2+1 because the clock slot was taken.** The anchor is a *container* that displays the day's picks; the picks are the point, the 30-minute window is not. A day with no anchor instance still gets a `daily-focus` record. On a wide-open day the whole day is available, so a taken slot costs nothing — say so in the moved-anchor line rather than treating the day as lost.
-
-   If genuinely no free slot exists tomorrow, leave the instance where it is, annotate it anyway, and note the overlap in the description. Still write the `daily-focus` record.
-
-   (A *recurring* conflict is handled structurally with alternating recurring events, not instance moves — see `docs/calendar-scheduling.md`.)
-4. Otherwise update that instance's `summary` **and** `description` with tomorrow's picks, via `mcp__claude_ai_Google_Calendar__update_event` on the **specific instance** (pass `startTime` / `endTime` unchanged plus the new `summary` and `description`).
-
-   **Title carries the two critical picks.** A bare `2+1 anchor` title means the slot arrives without saying what it's for, and the description is one tap too many on mobile at the moment the slot fires. Keep the anchor label, append short gists of the two critical tasks (~30 chars each, truncate with `…`):
-
-   ```
-   PFC - 🎯 2+1 (post-workout): Renew passport · Draft the deck
-   ```
-
-   Bonus and project slots stay in the description only — four items in a title is unreadable on a phone. Description format:
-
-```
-🎯 Tomorrow's 2+1:
-  • Critical 1: <task title> (<task-id>)
-  • Critical 2: <task title> (<task-id>)
-  • Bonus: <task title> (<task-id>)
-  • Project: <task title> (<task-id>)   [if a 4th slot was chosen]
-
-Rule: bend the running state into the first task. A lost slot stays lost.
-```
-
-5. If no anchor event exists for tomorrow (the recurring series was moved or deleted), print `🟡 Anchor slot missing for <day>; consider re-creating the recurring event.` and continue — never block.
-
-**Anchor must never drift from the pick.** Any later change to a day's 2+1 — a same-day re-pick, a single swap — re-annotates that date's anchor instance immediately. A focus write that leaves the calendar showing stale picks is a bug.
+The menu does not go on the calendar. When the user wants a time for a chosen task, `/pfc-schedule-focus` places it on the day.
 
 ---
 

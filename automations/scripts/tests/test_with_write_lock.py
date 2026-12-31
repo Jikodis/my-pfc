@@ -58,3 +58,8 @@ def test_hung_command_is_killed_with_its_children_and_logged(tmp_path):
     assert not marker.exists()
     with open(tmp_path / "w.lock", "a") as again:
         fcntl.flock(again, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+
+def test_the_command_learns_which_lock_it_runs_under(tmp_path):
+    out = run(tmp_path, sys.executable, "-c", "import os; print(os.environ['PFC_WRITE_LOCK_HELD'])")
+    assert out.stdout.strip() == str((tmp_path / "w.lock").resolve())

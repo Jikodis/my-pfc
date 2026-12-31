@@ -1,4 +1,11 @@
-<div class="layout layout--col layout--top">
+<div class="layout layout--col layout--top gap--xsmall">
+  {% for b in banners limit: 1 %}
+    <div class="flex flex--row flex--between w--full">
+      <span class="title title--small" data-clamp="1">{{ b.title }}</span>
+      <span class="label label--small label--filled no-shrink">{{ b.range }}</span>
+    </div>
+  {% endfor %}
+  {% if banners.size > 0 %}<div class="divider"></div>{% endif %}
   <div class="grid grid--cols-4 w--full">
     {% for d in days limit: 4 %}
       <div class="col gap--xsmall">

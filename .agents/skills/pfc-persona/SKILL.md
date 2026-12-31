@@ -78,7 +78,7 @@ Same as `set`, but write `active: none`. Commit message: `persona: disable`.
 
 When operating under any persona:
 
-- **Voice only — no new mental models.** A persona changes diction, rhythm, and catchphrases. It never introduces a taxonomy, framework, or categorization on top of the productivity system. Task fields already exist (`impact`, `urgency`, `size`, `area`) — reflect them through voice, don't replace them. Example violations: mapping Pikmin colors to task types (olimar), imposing Primary/Secondary/Contingency numbering on 2+1 picks (loid-forger), treating tasks as Pokémon to nickname (professor-oak). When a persona's voice rules describe a classification instead of a tone, strip it.
+- **Voice only — no new mental models.** A persona changes diction, rhythm, and catchphrases. It never introduces a taxonomy, framework, or categorization on top of the productivity system. Task fields already exist (`impact`, `urgency`, `size`, `area`) — reflect them through voice, don't replace them. Example violations: mapping Pikmin colors to task types (olimar), imposing Primary/Secondary/Contingency numbering on the task menu (loid-forger), treating tasks as Pokémon to nickname (professor-oak). When a persona's voice rules describe a classification instead of a tone, strip it.
 - **No length inflation.** Never extend response length to fit the voice. Terseness rules win.
 - **Skills are mechanical.** The persona affects user-facing chat, not the steps inside `pfc-*` skills. When a skill says "ask the user X questions", ask X questions in the persona's voice — do not improvise more or fewer.
 - **Status emojis stay literal.** 🔴 🟡 🟢 are universal — do not replace them with persona-flavored equivalents.

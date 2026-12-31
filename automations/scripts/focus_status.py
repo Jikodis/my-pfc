@@ -1,13 +1,23 @@
 #!/usr/bin/env python3
-"""Derive the Current Focus traffic light from habit completion data.
+"""Derive the Current Focus traffic light from its vehicles.
 
-The light is NOT hand-typed. Each focus declares an ordered list of vehicle
-habits in 4-focus/_data/focus.ndjson; the FIRST is the primary and drives the
-light, the rest are supporting and are reported alongside it.
+The light is NOT hand-typed. Each focus declares vehicle habits, and may declare
+vehicle projects, in 4-focus/_data/focus.ndjson. The light is the AVERAGE of every
+vehicle's share, so one habit cannot decide it alone:
+  - a measured habit: its completion rate. The first is reported as `primary` for the
+    surfaces that show one count, the rest as `supporting`.
+  - a hand-rated habit (`scored: false`, habit_kinds.py): SET_RATE of the light you set,
+    your newest answer for the habit's area item. Listed under `hand`. No answer yet:
+    left out.
+  - a project: SET_RATE of its light (project_gauges.project_light). No light yet: left
+    out.
+Nothing to average means `unknown`, never red. A focus with no vehicle at all (a
+Currently Consuming one may have none) keeps the light stored in focus.ndjson.
 
-Rate math follows 7-habits/AGENTS.md rule 1:
+Rate math follows 7-habits/AGENTS.md rule 2:
   - unlogged days inside the window count as MISSES
-  - days logged {skipped: true} drop out of BOTH numerator and denominator
+  - days logged {skipped: true}, a wearable's `No data` days included, drop out of BOTH
+    numerator and denominator
 
 Thresholds: green >= 0.70 · yellow 0.40-0.69 · red < 0.40
 
@@ -17,12 +27,17 @@ Usage:
 """
 
 import json
+import os
 import subprocess
 import sys
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import yaml
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import habit_kinds  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[2]
 FOCUS_FILE = REPO / "4-focus/_data/focus.ndjson"
@@ -31,6 +46,7 @@ MONTHLY_FILE = REPO / "7-habits/_data/habits-monthly.ndjson"
 SCHEMA_FILE = REPO / "config/habit_schema.yaml"
 TMP_FILE = REPO / "data/.jq_update.tmp"
 
+SET_RATE = {"green": 1.0, "yellow": 0.5, "red": 0.0}  # a set or project light's share of the average
 GREEN_FLOOR = 0.70
 YELLOW_FLOOR = 0.40
 WINDOW_DAYS = 28
@@ -100,6 +116,16 @@ def consecutive_red_weeks(logs, habit_id, end, frequency, cadence, max_weeks=8,
     the exact opposite of what the ramp is for. Only full weeks the habit was
     alive for count.
     """
+    return _weeks_running(logs, habit_id, end, frequency, cadence, max_weeks, started, "red")
+
+
+def consecutive_green_weeks(logs, habit_id, end, frequency, cadence, max_weeks=8,
+                            started=None):
+    """The same count for green weeks: what earns a ramp habit its next step."""
+    return _weeks_running(logs, habit_id, end, frequency, cadence, max_weeks, started, "green")
+
+
+def _weeks_running(logs, habit_id, end, frequency, cadence, max_weeks, started, colour):
     end_d = date.fromisoformat(end)
     started_d = date.fromisoformat(started) if started else None
     streak = 0
@@ -110,46 +136,71 @@ def consecutive_red_weeks(logs, habit_id, end, frequency, cadence, max_weeks=8,
             break
         r = habit_rate(logs, habit_id, w_start.isoformat(), w_end.isoformat(),
                        frequency, cadence)
-        if light(r["rate"]) != "red":
+        if light(r["rate"]) != colour:
+            break
+        streak += 1
+    return streak
+
+
+def combined_red_weeks(vehicles, daily_logs, monthly_logs, end, max_weeks=8):
+    """consecutive_red_weeks for the average of every measured vehicle's weekly rate.
+
+    `vehicles` is [(habit_id, frequency, cadence, started)]. A week counts only for the
+    vehicles alive for all of it; a week no vehicle was alive for stops the count."""
+    end_d = date.fromisoformat(end)
+    streak = 0
+    for w in range(max_weeks):
+        w_end = end_d - timedelta(days=7 * w)
+        w_start = (w_end - timedelta(days=6)).isoformat()
+        rates = [habit_rate(monthly_logs if cadence == "monthly" else daily_logs, hid,
+                            w_start, w_end.isoformat(), frequency, cadence)["rate"]
+                 for hid, frequency, cadence, started in vehicles if not started or w_start >= started]
+        if not rates or light(sum(rates) / len(rates)) != "red":
             break
         streak += 1
     return streak
 
 
 def _habit_index(schema):
-    """{habit_id: (frequency, cadence, started)} across both habit blocks."""
+    """{habit_id: (frequency, cadence, started)} for every measured habit."""
     idx = {}
     for block, cadence in (("daily_habits", "daily"), ("monthly_habits", "monthly")):
         for h in schema.get(block) or []:
-            idx[h["id"]] = (h["frequency"], cadence, _started(h.get("started")))
+            if habit_kinds.kind(h) == "measured":
+                idx[h["id"]] = (h["frequency"], cadence, habit_kinds.started(h))
     return idx
 
 
-def _started(value):
-    """A real YYYY-MM-DD start date, or None for an unset one or the schema's
-    `YYYY-MM-DD` placeholder, which would otherwise sort after every date."""
-    try:
-        return date.fromisoformat(str(value)).isoformat() if value else None
-    except ValueError:
-        return None
+def hand_lights_from(schema, checkins):
+    """{habit_id: light or None} for every hand-rated habit: the newest answer for its item."""
+    from area_items import ANSWER_LIGHT, latest_answers
+    answers = latest_answers(checkins)
+    return {h["id"]: ANSWER_LIGHT.get((answers.get(h.get("item")) or {}).get("answer"))
+            for h in habit_kinds.hand_habits(schema)}
 
 
 def compute(focuses, daily_logs, monthly_logs, schema, end_date,
-            window_days=WINDOW_DAYS):
-    """Per-focus status. Retired focuses are excluded entirely."""
+            window_days=WINDOW_DAYS, project_lights=None, hand_lights=None):
+    """Per-focus status. Retired focuses are excluded entirely.
+
+    `project_lights` is {project_id: (light, why)} (project_gauges.project_lights) and
+    `hand_lights` {habit_id: light or None} (hand_lights_from)."""
+    project_lights = project_lights or {}
+    hand_lights = hand_lights or {}
     idx = _habit_index(schema)
+    hand_ids = {h["id"] for h in habit_kinds.hand_habits(schema)}
     start = (date.fromisoformat(end_date) - timedelta(days=window_days - 1)).isoformat()
     out = []
 
     for f in focuses:
         if f.get("retired_date"):
             continue
-
+        named = f.get("habits") or []
+        # A habit that has not begun yet (a class that starts next week) gives no light.
+        vehicles = [(hid, *idx[hid]) for hid in named
+                    if hid in idx and not (idx[hid][2] and idx[hid][2] > end_date)]
         rates = []
-        for hid in f.get("habits") or []:
-            if hid not in idx:
-                continue
-            frequency, cadence, started = idx[hid]
+        for hid, frequency, cadence, started in vehicles:
             logs = monthly_logs if cadence == "monthly" else daily_logs
             # A habit's window starts no earlier than the habit itself — days
             # before it existed are not misses.
@@ -158,20 +209,25 @@ def compute(focuses, daily_logs, monthly_logs, schema, end_date,
             r["cadence"] = cadence
             r["light"] = light(r["rate"])
             rates.append(r)
+        hand = [{"habit_id": hid, "light": hand_lights.get(hid)} for hid in named if hid in hand_ids]
+        projects = []
+        for pid in f.get("projects") or []:
+            plight, why = project_lights.get(pid, (None, "project not found"))
+            projects.append({"project_id": pid, "light": plight, "why": why})
 
-        primary = rates[0] if rates else None
+        shares = [r["rate"] for r in rates] + [SET_RATE[v["light"]] for v in hand + projects if v["light"]]
+        rate = sum(shares) / len(shares) if shares else None
 
+        weeks_red = 0
         if f.get("parked"):
-            status, weeks_red = "parked", 0
-        elif primary is None:
-            status, weeks_red = "unknown", 0
+            status = "parked"
+        elif not named and not projects and f.get("status") in SET_RATE:
+            status = f["status"]  # no vehicle: the light set by hand
+        elif rate is None:
+            status = "unknown"
         else:
-            status = primary["light"]
-            frequency, cadence, started = idx[primary["habit_id"]]
-            logs = monthly_logs if cadence == "monthly" else daily_logs
-            weeks_red = consecutive_red_weeks(
-                logs, primary["habit_id"], end_date, frequency, cadence,
-                started=started)
+            status = light(rate)
+            weeks_red = combined_red_weeks(vehicles, daily_logs, monthly_logs, end_date)
 
         out.append({
             "focus_id": f["id"],
@@ -182,8 +238,11 @@ def compute(focuses, daily_logs, monthly_logs, schema, end_date,
             "urgency": f["urgency"],
             "parked": bool(f.get("parked")),
             "status": status,
-            "primary": primary,
+            "rate": rate,
+            "primary": rates[0] if rates else None,
             "supporting": rates[1:],
+            "hand": hand,
+            "projects": projects,
             "weeks_red": weeks_red,
         })
     return out
@@ -213,14 +272,32 @@ def _write_status(results):
     TMP_FILE.replace(FOCUS_FILE)
 
 
+def local_today():
+    """Today in LOCAL_TZ; a server usually runs on UTC."""
+    return datetime.now(ZoneInfo(os.environ.get("LOCAL_TZ") or "America/Denver")).date().isoformat()
+
+
 def status_rows(repo=REPO, today=None):
     """Per-focus status rows computed from the files under `repo`."""
+    from project_gauges import project_lights
+    today = today or local_today()
+    focuses = _read_ndjson(repo / "4-focus/_data/focus.ndjson")
+    ids = {pid for f in focuses if not f.get("retired_date") for pid in f.get("projects") or []}
+    lights = {}
+    if ids:
+        tasks = (_read_ndjson(repo / "6-tasks/_data/tasks.ndjson")
+                 + _read_ndjson(repo / "6-tasks/_data/tasks-archive.ndjson"))
+        lights = project_lights(ids, _read_ndjson(repo / "5-projects/_data/projects.ndjson"), tasks,
+                                _read_ndjson(repo / "6-tasks/_data/task_events.ndjson"), date.fromisoformat(today))
+    schema = yaml.safe_load((repo / "config/habit_schema.yaml").read_text())
     return compute(
-        _read_ndjson(repo / "4-focus/_data/focus.ndjson"),
+        focuses,
         _read_ndjson(repo / "7-habits/_data/habits-daily.ndjson"),
         _read_ndjson(repo / "7-habits/_data/habits-monthly.ndjson"),
-        yaml.safe_load((repo / "config/habit_schema.yaml").read_text()),
-        today or date.today().isoformat(),
+        schema,
+        today,
+        project_lights=lights,
+        hand_lights=hand_lights_from(schema, _read_ndjson(repo / "2-areas/_data/area-checkins.ndjson")),
     )
 
 

@@ -35,8 +35,12 @@
 #                       is why the Calendar fetch must preserve
 #                       `recurringEventId`.
 #
-#   exclude_calendars — match against the calendar's display name. For
-#                       subscribed/shared calendars that are context-only.
+#   exclude_calendars — the calendar's whole display name, any case. For
+#                       subscribed or shared calendars that are context-only, and
+#                       for a calendar whose events you know cold (a work calendar,
+#                       travel legs). The events are still fetched into
+#                       data/calendar-cache.json, because habits read them there;
+#                       they are only hidden from the week.
 #
 # To tune: look at the week surface, find something that shouldn't be there,
 # then either prefix the event in Google Calendar or add a substring here.
@@ -48,7 +52,6 @@ exclude_prefixes:
 exclude_titles:
   # PFC scaffolding: self-generated blocks that trigger a habit. Add your own
   # recurring self-reminders here.
-  - "2+1"                     # anchor instances
   - "PFC - Evening Checkin"
   - "Daily Planning"
 
@@ -60,3 +63,4 @@ exclude_titles_when_recurring: []
 
 exclude_calendars:
   - "US Holidays"
+  - "Holidays in United States"

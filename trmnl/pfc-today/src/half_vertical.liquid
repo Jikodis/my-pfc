@@ -1,15 +1,18 @@
 <div class="layout layout--col layout--top">
   <div class="col gap--medium stretch-x">
-    {% for p in picks %}
+    {% for t in on_it %}
       <div class="flex flex--col flex--left gap--xsmall w--full">
-        <span class="label">{{ p.kind }}{% if p.done %} - done{% endif %}</span>
-        <span class="title title--small{% if p.done %} text--gray-50{% endif %}" data-clamp="3">{{ p.title }}</span>
-        {% if p.note != "" %}<span class="label" data-clamp="1">{{ p.note }}</span>{% endif %}
+        <span class="label">On it today</span>
+        <span class="title title--small" data-clamp="2">{{ t.title }}</span>
+        {% if t.note != "" %}<span class="label" data-clamp="1">{{ t.note }}</span>{% endif %}
       </div>
-    {% else %}
-      <span class="title title--small">{{ picks_note }}</span>
     {% endfor %}
-    {% if total > 0 %}<span class="label">{{ done }} of {{ total }} picks done today</span>{% endif %}
+    <div class="flex flex--col flex--left gap--xsmall w--full">
+      {% for t in menu %}
+        <span class="label" data-clamp="2">{{ t.title }}</span>
+      {% endfor %}
+      {% if menu_note != "" %}<span class="title title--small">{{ menu_note }}</span>{% endif %}
+    </div>
     {% if needs.size > 0 %}<div class="flex flex--row flex--left gap--xsmall"><span class="label no-shrink">{% render "status_shape", status: "RED" %}</span><span class="label" data-clamp="2">{{ needs.first.title }}</span></div>{% endif %}
   </div>
 </div>

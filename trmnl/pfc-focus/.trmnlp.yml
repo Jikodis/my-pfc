@@ -36,8 +36,7 @@ variables:
             "weeks": ""
           }
         ],
-        "green": 1,
-        "parked": 0
+        "green": 1
       },
       {
         "label": "Active Pursuits",
@@ -49,14 +48,12 @@ variables:
             "weeks": "red 3 weeks"
           }
         ],
-        "green": 1,
-        "parked": 1
+        "green": 1
       },
       {
         "label": "Currently Consuming",
         "rows": [],
-        "green": 1,
-        "parked": 0
+        "green": 1
       }
     ]
   }

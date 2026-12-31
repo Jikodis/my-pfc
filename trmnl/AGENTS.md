@@ -69,7 +69,7 @@ genuinely helps.
 Every plugin, existing or new, is held to these:
 
 - **Each screen reads like its web band: less, not more.** One headline first (the
-  band's verdict or count, e.g. "0 of 4 daily habits logged today"), then only the
+  band's verdict or count, e.g. "0 of 4 daily habits done today"), then only the
   rows that need a look, worst first, with everything green or on target folded into
   a count, the way the page folds it into a `<details>`. Cap rows in the builder
   (`*_ROWS` in `trmnl_home.py`) and count the rest ("N more"). Use the page's wording.

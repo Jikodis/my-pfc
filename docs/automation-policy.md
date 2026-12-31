@@ -11,7 +11,7 @@ See `AGENTS.md` for the canonical commit-policy lists. This doc mirrors them for
 ## Auto-commit operations (no confirmation needed)
 
 - Task capture (add/complete/move)
-- Daily focus picks
+- The daily task menu, and choosing from it
 - Habit logging
 - Day tracking entries
 - Daily check-in appends

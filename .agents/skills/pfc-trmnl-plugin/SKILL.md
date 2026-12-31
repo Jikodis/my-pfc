@@ -1,6 +1,6 @@
 ---
 name: pfc-trmnl-plugin
-description: Build, edit, preview, or deploy a TRMNL e-ink dashboard plugin from PFC repo data. Use when the user says "TRMNL", "build a TRMNL plugin", "e-ink dashboard", "put X on my TRMNL", "show my 2+1 on the display", "update the TRMNL screen", "push to TRMNL", or asks for a wall-display view of anything in the system.
+description: Build, edit, preview, or deploy a TRMNL e-ink dashboard plugin from PFC repo data. Use when the user says "TRMNL", "build a TRMNL plugin", "e-ink dashboard", "put X on my TRMNL", "show my task menu on the display", "update the TRMNL screen", "push to TRMNL", or asks for a wall-display view of anything in the system.
 ---
 
 # Build a TRMNL plugin
@@ -22,7 +22,7 @@ Folder rules: [`trmnl/AGENTS.md`](../../../trmnl/AGENTS.md).
 ## When this skill triggers
 
 - "build a TRMNL plugin", "TRMNL", "e-ink dashboard", "the display"
-- "put my 2+1 / habits / focus on the screen"
+- "put my task menu / habits / focus on the screen"
 - "push to TRMNL", "update the TRMNL screen", "the display is stale"
 
 ## Pre-flight

@@ -3,23 +3,25 @@
  * A button that changes the repo directly. It posts to `/api/write/<action>`
  * through `src/scripts/write-client.ts`, and the words next to it say what happened.
  *
- * `web_write.py` has twelve actions, each with its own route in `src/pages/api/write/`.
- * This component renders seven of them; page scripts post the other five.
+ * `web_write.py` has fourteen page actions, each with its own route in `src/pages/api/write/`.
+ * This component renders ten of them; page scripts post the other four.
  * `extra` is the action's one extra argument, and `id` is the record's id:
  *
  *   complete-task     id = task id. No extra.
  *   drop-task         id = task id. No extra.
+ *   move-to-work      id = work task id. No extra. The Work page posts several at once itself.
  *   log-habit         id = habit id. extra = the day, YYYY-MM-DD, when it is not today.
  *   park-focus        id = focus id. extra = `on` parks, `off` unparks.
+ *   choose            id = task id. extra = the menu's day, YYYY-MM-DD.
+ *   unchoose          id = task id. extra = the menu's day, YYYY-MM-DD.
  *   skip-suggestion   id = task id. extra = the day it is skipped for, YYYY-MM-DD.
  *   set-project       id = project id. extra = `active` or `parked`.
  *   retire-anchor     id = Front-of-Mind anchor id. No extra.
  *
  * Posted by `src/scripts/day-client.ts`, `src/scripts/home-client.ts` (the area and
- * room lights) and `src/pages/tasks.astro` (pull a task into today) instead of a button:
+ * room lights) instead of a button:
  *
  *   rate-day          day, energy, mood, focus 1-5, optional hyperfocused.
- *   set-picks         day, one or two critical task ids, optional bonus task id.
  *   stamp-review      review id.
  *   set-area          area key, green|yellow|red, optional note.
  *   set-room          room key, green|yellow|red, optional note.

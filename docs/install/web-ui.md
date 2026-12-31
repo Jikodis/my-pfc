@@ -1,6 +1,6 @@
 # Web UI install guide (local, optional)
 
-The web UI is a one-page home for the system, served on your own machine at `http://127.0.0.1:4323`: today's 2+1, habits with Log buttons, the rating card, life areas, focuses, projects, the week, the one due rolling review (`/review`), and a chat panel that runs Claude Code skills in this repo. Every button writes the repo through one program, `automations/scripts/web_write.py`, which commits and pushes the change the same way a skill would.
+The web UI is a one-page home for the system, served on your own machine at `http://127.0.0.1:4323`: today's task menu, habits with Log buttons, the rating card, life areas, focuses, projects, the week, the one review up now (also at `/review`), pages for tasks, projects and work tasks, a `Refresh` button, and a chat panel that runs Claude Code skills in this repo. Every button writes the repo through one program, `automations/scripts/web_write.py`, which commits and pushes the change the same way a skill would.
 
 It is optional. Every job it does also has a chat skill (`/pfc-log-day`, `/pfc-log-habit`, `/pfc-pick-tasks`, `/pfc-review`, the evening check-in), so Tier 1 users can skip this page entirely.
 
@@ -67,15 +67,15 @@ Every button runs one `web_write.py` action. The writer refuses unless the repo 
 
 | Action | Writes |
 |---|---|
-| `complete-task`, `drop-task` | `6-tasks/_data/tasks.ndjson`, `task_events.ndjson`, the day's `daily-focus.ndjson` record (a dropped task that was ever picked or skipped moves to `tasks-archive.ndjson`) |
+| `complete-task`, `drop-task`, `move-to-work` | `6-tasks/_data/tasks.ndjson`, `task_events.ndjson` (a moved work task goes to `tasks-archive.ndjson` with `moved_to_work`; a dropped task that was ever on a menu, chosen or skipped moves to `tasks-archive.ndjson`) |
 | `log-habit` (today or up to 7 days back) | `7-habits/_data/habits-daily.ndjson` or `habits-monthly.ndjson`, one row per habit and date |
 | `rate-day` (today or yesterday) | `data/day-tracking.ndjson`: energy, mood, focus, the derived `rating`, optional `hyperfocused` |
-| `set-picks`, `skip-suggestion`, `drop-pick` (today or tomorrow) | `6-tasks/_data/daily-focus.ndjson`: the 2+1, `skipped` for suggestions you turned down, and `dropped` for a pick swapped out (`drop-pick` has no button: the reMarkable swap box uses it) |
+| `choose`, `unchoose`, `skip-suggestion` (today or tomorrow), `store-menu` | `6-tasks/_data/daily-focus.ndjson`: the day's `menu` and `back` rows, `chosen` for what you said you will do, `skipped` for "not today" (`store-menu` has no button: the daily sync runs it) |
 | `park-focus` | `4-focus/_data/focus.ndjson` `parked` |
 | `set-area`, `set-room` | a new snapshot in `2-areas/_data/life-wheel.ndjson` or `household-status.ndjson` |
 | `retire-anchor` | `data/grounding.ndjson` |
 | `set-project` | `5-projects/_data/projects.ndjson` `active` / `status` |
-| `stamp-review`, `review-seen` | `data/review-ledger.ndjson` `last_done`, and `seen` for a review answered over several sittings |
+| `stamp-review`; script-only: `review-seen`, `review-flag`, `review-failed`, `review-missed` | `data/review-ledger.ndjson` ([`../data-model.md`](../data-model.md)) |
 
 A scheduled job of your own that commits to the repo can run under the same lock so it never races a button press: `python3 automations/scripts/with_write_lock.py -- <command>` skips the run (exit 0, one line in `/tmp/pfc-locked-jobs.log`) while a write is in progress.
 

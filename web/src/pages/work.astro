@@ -1,0 +1,74 @@
+---
+/**
+ * Work: the open tasks for the day job, which no other page shows. Copy one (or all)
+ * into the system the job uses, then mark it moved and it leaves this one
+ * (`web_write.py move-to-work`).
+ */
+import Base from '../layouts/Base.astro'
+import TaskRow from '../components/TaskRow.astro'
+import { getHome } from '../lib/computed'
+import { todayLocal } from '../lib/dates'
+import { byPriority } from '../lib/priority'
+import { getTasks } from '../lib/repo'
+import { safe } from '../lib/safe'
+import { checklist, workLede } from '../lib/work'
+
+const today = todayLocal()
+const home = safe(getHome)
+const ids = new Set(home.ok ? home.value.work_ids : [])
+const rows = byPriority(getTasks().filter((t) => ids.has(t.id)))
+---
+<Base title="Work tasks" lede={home.ok ? workLede(rows.length) : 'Could not load the work tasks. The server log has the details.'}>
+  {rows.length > 1 && (
+    <div class="work-bar">
+      <button type="button" class="btn-primary" data-copy={checklist(rows)} data-copy-all>Copy all</button>
+      <button type="button" class="act act-write" id="move-all" hidden data-ids={JSON.stringify(rows.map((t) => t.id))}>Mark all {rows.length} moved</button>
+      <span class="sub" id="work-status" role="status" aria-live="polite"></span>
+    </div>
+  )}
+  {rows.length > 0 && <ul class="task-list">{rows.map((t, i) => <TaskRow t={t} i={i} today={today} work />)}</ul>}
+</Base>
+
+<script>
+  // Copy puts the checklist on the clipboard. After Copy all, one button moves every row.
+  // A row's own Moved button is an ActionButton (src/scripts/write-client.ts).
+  import { PENDING, WRITE_HEADERS, outcome } from '../lib/write-ui'
+
+  const status = document.getElementById('work-status')
+  const moveAll = document.getElementById('move-all') as HTMLButtonElement | null
+  const say = (text: string) => { if (status) status.textContent = text }
+
+  document.querySelectorAll<HTMLButtonElement>('button[data-copy]').forEach((button) => {
+    button.addEventListener('click', async () => {
+      const all = 'copyAll' in button.dataset
+      let copied = true
+      try { await navigator.clipboard.writeText(button.dataset.copy ?? '') } catch { copied = false }
+      if (!all) button.textContent = copied ? 'Copied' : 'Copy failed'
+      else say(copied ? 'Copied. Paste them, then mark them moved.' : 'Copy failed. Copy each task instead.')
+      if (all && copied && moveAll) moveAll.hidden = false
+    })
+  })
+
+  moveAll?.addEventListener('click', async () => {
+    moveAll.disabled = true
+    say(PENDING)
+    let code: number | null = null
+    let reply: unknown = null
+    try {
+      const res = await fetch('/api/write/move-to-work', {
+        method: 'POST', headers: WRITE_HEADERS, body: JSON.stringify({ ids: JSON.parse(moveAll.dataset.ids ?? '[]') }),
+      })
+      code = res.status
+      reply = await res.json().catch(() => null)
+    } catch { /* outcome() words a missing reply */ }
+    const result = outcome(code, reply, 'move-to-work')
+    // The writer refuses the whole list when one task has changed since the page loaded.
+    say(result.tone === 'error' ? `${result.text} Reload the page and try again.` : result.text)
+    if (result.reloadAfterMs !== null) setTimeout(() => location.reload(), result.reloadAfterMs)
+    else moveAll.disabled = false
+  })
+</script>
+
+<style>
+  .work-bar { display:flex; flex-wrap:wrap; align-items:center; gap:10px; margin:0 0 12px; }
+</style>

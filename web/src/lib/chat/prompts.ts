@@ -38,6 +38,8 @@ export const COMMANDS = {
   pickTasks: '/pfc-pick-tasks',
   stuck: '/pfc-stuck',
   focus: '/pfc-focus',
+  /** The home page's Refresh button: calendar, starred email and Trello, now. */
+  refresh: '/pfc-refresh',
   planOpenDay: '/pfc-plan-open-day',
   visionBrainstorm: '/pfc-vision-brainstorm',
 } as const

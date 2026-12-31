@@ -19,8 +19,8 @@ import { join } from 'node:path'
 import { REPO } from './repo'
 
 export type WriteAction =
-  | 'complete-task' | 'drop-task' | 'log-habit' | 'park-focus'
-  | 'rate-day' | 'set-picks' | 'stamp-review'
+  | 'complete-task' | 'drop-task' | 'move-to-work' | 'log-habit' | 'park-focus'
+  | 'rate-day' | 'choose' | 'unchoose' | 'stamp-review'
   | 'skip-suggestion' | 'set-area' | 'set-room' | 'retire-anchor' | 'set-project'
 
 /** What every write route answers with, success or not. */

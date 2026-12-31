@@ -3,14 +3,19 @@
 
     python3 automations/scripts/web_write.py [--dry-run] [--no-render] complete-task <task_id>
     python3 automations/scripts/web_write.py [--dry-run] [--no-render] drop-task <task_id>
+    python3 automations/scripts/web_write.py [--dry-run] [--no-render] move-to-work <task_id> [<task_id> ...]
     python3 automations/scripts/web_write.py [--dry-run] [--no-render] log-habit <habit_id> [YYYY-MM-DD]
     python3 automations/scripts/web_write.py [--dry-run] [--no-render] park-focus <focus_id> on|off
     python3 automations/scripts/web_write.py [--dry-run] [--no-render] rate-day <YYYY-MM-DD> <energy> <mood> <focus> [hyper:yes|no]
-    python3 automations/scripts/web_write.py [--dry-run] [--no-render] set-picks <YYYY-MM-DD> <task_id>... [bonus:<task_id>]
+    python3 automations/scripts/web_write.py [--dry-run] [--no-render] choose <YYYY-MM-DD> <task_id>
+    python3 automations/scripts/web_write.py [--dry-run] [--no-render] unchoose <YYYY-MM-DD> <task_id>
+    python3 automations/scripts/web_write.py [--dry-run] [--no-render] store-menu
     python3 automations/scripts/web_write.py [--dry-run] [--no-render] stamp-review <review_id>
     python3 automations/scripts/web_write.py [--dry-run] [--no-render] skip-suggestion <YYYY-MM-DD> <task_id>
-    python3 automations/scripts/web_write.py [--dry-run] [--no-render] drop-pick <YYYY-MM-DD> <task_id>
-    python3 automations/scripts/web_write.py [--dry-run] [--no-render] review-seen <review_id> <row_id>...
+    python3 automations/scripts/web_write.py [--dry-run] [--no-render] review-seen <review_id> [<row_id>...]
+    python3 automations/scripts/web_write.py [--dry-run] [--no-render] review-flag <review_id> <one sentence>
+    python3 automations/scripts/web_write.py [--dry-run] [--no-render] review-failed <review_id>
+    python3 automations/scripts/web_write.py [--dry-run] [--no-render] review-missed <review_id> <YYYY-MM-DD>
     python3 automations/scripts/web_write.py [--dry-run] [--no-render] set-area <area_key> green|yellow|red [note:<text>]
     python3 automations/scripts/web_write.py [--dry-run] [--no-render] set-room <room_key> green|yellow|red [note:<text>]
     python3 automations/scripts/web_write.py [--dry-run] [--no-render] retire-anchor <ground_id>
@@ -90,13 +95,14 @@ import yaml
 SCRIPT_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPT_DIR))
 
+import focus_slots  # noqa: E402
 import repo_sync  # noqa: E402
 from ndjson_file import ChangedUnderneath, NdjsonFile as _NdjsonFile  # noqa: E402
-from pfc_writes import (LOG_WINDOW_DAYS, complete_task, drop_task, log_habit, rate_day, retire_anchor,  # noqa: E402
-                        set_parked, set_picks, set_project, set_rating, skip_suggestion, stamp_review,
-                        mark_review_seen, drop_pick)
+from pfc_writes import (ACTIVE_PROJECTS_MAX, flag_review, review_failed, review_missed, LOG_WINDOW_DAYS, choose_task, complete_task, drop_task, log_habit, move_to_work, rate_day, retire_anchor,  # noqa: E402
+                        set_parked, set_project, set_rating, skip_suggestion, stamp_review,
+                        mark_review_seen, store_menu, unchoose_task)
 from trmnl_push import load_env, today_local  # noqa: E402
-from home_data import _label  # noqa: E402
+from home_data import _label, day_menu  # noqa: E402
 from web_data import habit_title  # noqa: E402
 
 REPO = Path(os.environ.get("PFC_REPO_ROOT") or SCRIPT_DIR.parents[1]).resolve()
@@ -120,6 +126,8 @@ LOCK = "data/.web-write.lock"
 TASK_ID = re.compile(r"^task-\d{8}-\d{3}$")
 HABIT_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9-]{0,63}$")  # starter ids carry units, e.g. hydration-2L
 # A row of a review form: a task, habit, focus, insight, area item... id (review_forms.py).
+MOVE_MAX = 50  # work tasks moved in one write
+FLAG_MAX = 300  # characters: a flag is one row on every surface
 ROW_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,80}")
 FOCUS_ID = re.compile(r"^focus-\d{8}-\d{3}$")
 DAY = re.compile(r"^\d{4}-\d{2}-\d{2}$")
@@ -129,11 +137,6 @@ RATING_KEY = re.compile(r"^[a-z][a-z_]{0,31}$")
 LIGHTS = ("green", "yellow", "red")
 NOTE_PREFIX = "note:"
 NOTE_LIMIT = 300
-# Ids a set-picks call may carry: the picks already done that day travel with the new
-# ones, so this bounds the argument list only. The cap of two open picks is checked
-# against the day's record in plan_set_picks.
-MAX_PICK_IDS = 8
-OPEN_PICKS = 2
 
 SOURCE = "web"
 CHANGED_UNDERNEATH = "A file this change needs was changed by something else while it was being saved; nothing was changed. Try again."
@@ -154,10 +157,10 @@ STOP_GRACE_SECONDS = 2
 WRITE_BRANCH = os.environ.get("PFC_WRITE_BRANCH") or "main"
 RENDER = Path(os.environ.get("PFC_TRELLO_RENDER") or SCRIPT_DIR / "trello_render.py")
 WEB_LOG = Path(os.environ.get("PFC_WEB_LOG") or "/tmp/pfc-web.log")
-USAGE = ("Usage: web_write.py [--dry-run] [--no-render] complete-task <id> | drop-task <id> | log-habit <id> [YYYY-MM-DD] "
+USAGE = ("Usage: web_write.py [--dry-run] [--no-render] complete-task <id> | drop-task <id> | move-to-work <id>... | log-habit <id> [YYYY-MM-DD] "
          "| park-focus <id> on|off | rate-day <YYYY-MM-DD> <energy 1-5> <mood 1-5> <focus 1-5> [hyper:yes|no] "
-         "| set-picks <YYYY-MM-DD> <task_id>... [bonus:<task_id>] | stamp-review <review_id> "
-         "| skip-suggestion <YYYY-MM-DD> <task_id> | drop-pick <YYYY-MM-DD> <task_id> | review-seen <review_id> <row_id>... | set-area <key> green|yellow|red [note:<text>] "
+         "| choose <YYYY-MM-DD> <task_id> | unchoose <YYYY-MM-DD> <task_id> | store-menu | stamp-review <review_id> "
+         "| skip-suggestion <YYYY-MM-DD> <task_id> | review-seen <review_id> [<row_id>...] | review-flag <review_id> <one sentence> | review-failed <review_id> | review-missed <review_id> <YYYY-MM-DD> | set-area <key> green|yellow|red [note:<text>] "
          "| set-room <key> green|yellow|red [note:<text>] | retire-anchor <ground_id> | set-project <proj_id> active|parked")
 
 
@@ -199,13 +202,12 @@ def NdjsonFile(rel: str) -> _NdjsonFile:
 # ---------------------------------------------------------------- the actions
 
 def plan_complete_task(task_id: str, today: str) -> dict:
-    tasks, events, focus = NdjsonFile(TASKS), NdjsonFile(EVENTS), NdjsonFile(DAILY_FOCUS)
-    status, info = complete_task(tasks.records, events.records, focus.records, task_id, today, SOURCE,
-                                 focus_date=today)
+    tasks, events = NdjsonFile(TASKS), NdjsonFile(EVENTS)
+    status, info = complete_task(tasks.records, events.records, task_id, today, SOURCE)
     if status == "unknown":
         raise Stop(2, "not_found", "No open task with that id.")
     return {
-        "files": [tasks, events, focus],
+        "files": [tasks, events],
         "title": info["title"],
         "email_linked": info["email_linked"],
         "subject": f"task: complete {_one_line(info['title'])}",
@@ -232,6 +234,28 @@ def plan_drop_task(task_id: str, today: str) -> dict:
         "subject": f"task: drop {_one_line(info['title'])}",
         "unchanged": None,
         "saved": "Dropped.",
+    }
+
+
+def plan_move_to_work(task_ids: list[str], today: str) -> dict:
+    tasks, events, archive = NdjsonFile(TASKS), NdjsonFile(EVENTS), NdjsonFile(ARCHIVE)
+    status, info = move_to_work(tasks.records, events.records, task_ids, today, SOURCE)
+    if status == "unknown":
+        raise Stop(2, "not_found", "No open task with that id.")
+    if status != "moved":
+        raise Stop(2, "refused", "That task is already done." if status == "not_open" else "That is not a work task.")
+    for i in sorted(info["indexes"], reverse=True):
+        tasks.remove_at(i)
+    archive.records.extend(info["archive"])
+    count = len(info["titles"])
+    title = info["titles"][0] if count == 1 else f"{count} tasks"
+    return {
+        "files": [tasks, events, archive],
+        "title": title,
+        "email_linked": False,
+        "subject": f"task: move to work {_one_line(title)}",
+        "unchanged": None,
+        "saved": "Moved to work.",
     }
 
 
@@ -282,19 +306,27 @@ def plan_log_habit(habit_id: str, today: str, asked: str | None = None) -> dict:
     }
 
 
-def plan_park_focus(focus_id: str, parked: bool) -> dict:
-    focus = NdjsonFile(FOCUS)
+def plan_park_focus(focus_id: str, parked: bool, today: str) -> dict:
+    focus, projects = NdjsonFile(FOCUS), None
     record = next((r for r in focus.records if r.get("id") == focus_id), None)
     if record is None:
         raise Stop(2, "not_found", "No focus with that id.")
     if record.get("retired_date"):
         raise Stop(2, "refused", "That focus is retired.")
-    status, info = set_parked(focus.records, focus_id, parked)
+    if not parked:
+        holder = focus_slots.slot_taken_by(focus.records, record)
+        if holder:
+            what = "Ask in chat to swap them." if record["slot"] == focus_slots.TURN_SLOT else "Park that one first."
+            raise Stop(2, "refused", f"The {focus_slots.slot_label(record['slot'])} slot is taken by {holder['title']}. {what}")
+    status, info = set_parked(focus.records, focus_id, parked, today)
+    if status == "updated" and not parked and record.get("slot") and record["slot"] == focus_slots.TURN_SLOT:
+        projects = NdjsonFile(PROJECTS)
+        focus_slots.start_turn(record, projects.records, today)
     if status == "unknown":
         raise Stop(2, "not_found", "No focus with that id.")
     verb = "park" if parked else "unpark"
     return {
-        "files": [focus],
+        "files": [focus] + ([projects] if projects else []),
         "title": info["title"],
         "email_linked": False,
         "subject": f"focus: {verb} {_one_line(info['title'])}",
@@ -325,31 +357,66 @@ def plan_rate_day(day: str, energy: int, mood: int, focus: int, hyper: bool | No
     }
 
 
-def plan_set_picks(day: str, critical: list[str], bonus: str | None, today: str) -> dict:
+def _menu_day(day: str, today: str, refusal: str) -> str:
     tomorrow = (date.fromisoformat(today) + timedelta(days=1)).isoformat()
-    _asked_day(day, (today, tomorrow), "Picks can be set for today or tomorrow only.")
+    return _asked_day(day, (today, tomorrow), refusal)
+
+
+def _open_task(tasks: _NdjsonFile, task_id: str) -> dict:
+    task = next((t for t in tasks.records if t.get("id") == task_id), None)
+    if task is None or task.get("status") != "open":
+        raise Stop(2, "not_found", "No open task with that id.")
+    return task
+
+
+def plan_choose(day: str, task_id: str, today: str) -> dict:
+    """"I'll do this" on a menu row. Any open task can be chosen, on the menu or not."""
+    _menu_day(day, today, "A task can be chosen for today or tomorrow only.")
     tasks, daily = NdjsonFile(TASKS), NdjsonFile(DAILY_FOCUS)
-    by_id = {t.get("id"): t for t in tasks.records}
-    record = next((r for r in daily.records if r.get("date") == day), None) or {}
-    # A pick already done that day stays a pick, so pulling in more work keeps it.
-    done = set(record.get("completed") or []) & set(record.get("critical") or [])
-    if sum(1 for t in critical if t not in done) > OPEN_PICKS:
-        raise Stop(2, "refused", "Two picks are still open; finish or drop one before pulling in another.")
-    for task_id in [*(t for t in critical if t not in done), *([bonus] if bonus else [])]:
-        task = by_id.get(task_id)
-        if task is None or task.get("status") != "open":
-            raise Stop(2, "not_found", "Every pick must be an open task.")
-        if task.get("agent_doable") == "yes":
-            raise Stop(2, "refused", "An agent can finish that task; hand it off instead of picking it.")
-        if task.get("deferred"):
-            raise Stop(2, "refused", "That task is parked (deferred); un-park it in chat before picking it.")
-    status = set_picks(daily.records, day, critical, bonus)
+    task = _open_task(tasks, task_id)
+    if task.get("agent_doable") == "yes":
+        raise Stop(2, "refused", "An agent can finish that task; hand it off instead of choosing it.")
+    if task.get("deferred"):
+        raise Stop(2, "refused", "That task is parked (deferred); un-park it in chat before choosing it.")
+    menu, _ = day_menu(day, daily.records, tasks.records)
+    status = choose_task(daily.records, day, task_id, menu)
+    title = task.get("description") or ""
     return {
         "files": [daily],
-        "title": day,
+        "title": title,
         "email_linked": False,
-        "subject": f"focus: set {day}",
-        "unchanged": "Those are already the picks." if status == "unchanged" else None,
+        "subject": f"focus: choose {_one_line(title)}",
+        "unchanged": "Already on your list for that day." if status == "unchanged" else None,
+        "saved": "On it.",
+    }
+
+
+def plan_unchoose(day: str, task_id: str, today: str) -> dict:
+    _menu_day(day, today, "A choice can be undone for today or tomorrow only.")
+    tasks, daily = NdjsonFile(TASKS), NdjsonFile(DAILY_FOCUS)
+    title = _open_task(tasks, task_id).get("description") or ""
+    status = unchoose_task(daily.records, day, task_id)
+    return {
+        "files": [daily],
+        "title": title,
+        "email_linked": False,
+        "subject": f"focus: unchoose {_one_line(title)}",
+        "unchanged": "That task is not chosen for that day." if status == "unchanged" else None,
+        "saved": "Back on the menu.",
+    }
+
+
+def plan_store_menu(today: str) -> dict:
+    """Save today's menu, once a day. The daily sync runs it; no web route does."""
+    tasks, daily = NdjsonFile(TASKS), NdjsonFile(DAILY_FOCUS)
+    menu, _ = day_menu(today, daily.records, tasks.records)
+    status = store_menu(daily.records, today, menu)
+    return {
+        "files": [daily],
+        "title": today,
+        "email_linked": False,
+        "subject": f"focus: menu {today}",
+        "unchanged": "Today's menu is already stored." if status == "unchanged" else None,
         "saved": "Saved.",
     }
 
@@ -359,7 +426,14 @@ def plan_stamp_review(review_id: str, today: str) -> dict:
     status = stamp_review(ledger.records, review_id, today)
     if status == "unknown":
         raise Stop(2, "not_found", "No review with that id.")
-    label = next(r.get("label") or review_id for r in ledger.records if r.get("id") == review_id)
+    row = next(r for r in ledger.records if r.get("id") == review_id)
+    label = row.get("label") or review_id
+    if review_id == "not-moving" and status != "unchanged":  # a held week never repeats
+        import not_moving
+        if not_moving.held(REPO, today):
+            row["held"] = True
+        else:
+            row.pop("held", None)
     return {
         "files": [ledger],
         "title": label,
@@ -370,11 +444,11 @@ def plan_stamp_review(review_id: str, today: str) -> dict:
     }
 
 
-def plan_review_seen(review_id: str, rows: list[str]) -> dict:
-    """A review answered in part (more rows than one form holds): record the rows done
-    this round, leave it due (`pfc_writes.mark_review_seen`)."""
+def _review_change(review_id: str, change, verb: str, unchanged: str, saved: str) -> dict:
+    """One change to a review's ledger row. `change(records)` is a pfc_writes function
+    that returns 'unknown', 'unchanged' or what it did."""
     ledger = NdjsonFile(REVIEW_LEDGER)
-    status = mark_review_seen(ledger.records, review_id, rows)
+    status = change(ledger.records)
     if status == "unknown":
         raise Stop(2, "not_found", "No review with that id.")
     label = next(r.get("label") or review_id for r in ledger.records if r.get("id") == review_id)
@@ -382,21 +456,42 @@ def plan_review_seen(review_id: str, rows: list[str]) -> dict:
         "files": [ledger],
         "title": label,
         "email_linked": False,
-        "subject": f"review: part of {_one_line(label)}",
-        "unchanged": "Those rows were already recorded." if status == "unchanged" else None,
-        "saved": "Saved; the rest comes next time.",
+        "subject": f"review: {verb} {_one_line(label)}",
+        "unchanged": unchanged if status == "unchanged" else None,
+        "saved": saved,
     }
 
 
+def plan_review_seen(review_id: str, rows: list[str]) -> dict:
+    """The rows a review has asked this round (`review_forms.py --finish`)."""
+    return _review_change(review_id, lambda led: mark_review_seen(led, review_id, rows), "part of",
+                          "Those rows were already recorded.", "Saved; the rest comes next time.")
+
+
+def plan_review_flag(review_id: str, text: str) -> dict:
+    """An agent-run review found something that needs the user (`/pfc-review agent-run`)."""
+    return _review_change(review_id, lambda led: flag_review(led, review_id, text), "flag", "That is already the flag.", "Saved.")
+
+
+def plan_review_failed(review_id: str, today: str) -> dict:
+    """An agent-run review could not run, so it is recorded and not stamped."""
+    return _review_change(review_id, lambda led: review_failed(led, review_id, today), "failed",
+                          "Already recorded as failed today.", "Saved; it runs again next time.")
+
+
+def plan_review_missed(review_id: str, day: str, today: str) -> dict:
+    """A big review's window closed with this part unanswered (`review_forms.py --auto-stamp`)."""
+    if not DAY.fullmatch(day) or day > today:
+        raise Stop(2, "bad_request", "That is not a valid date.")
+    return _review_change(review_id, lambda led: review_missed(led, review_id, day), "missed", "Already recorded.", "Saved.")
+
+
 def plan_skip_suggestion(day: str, task_id: str, today: str) -> dict:
-    tomorrow = (date.fromisoformat(today) + timedelta(days=1)).isoformat()
-    _asked_day(day, (today, tomorrow), "A suggestion can be skipped for today or tomorrow only.")
+    _menu_day(day, today, "A task can be skipped for today or tomorrow only.")
     tasks, daily = NdjsonFile(TASKS), NdjsonFile(DAILY_FOCUS)
-    task = next((t for t in tasks.records if t.get("id") == task_id), None)
-    if task is None or task.get("status") != "open":
-        raise Stop(2, "not_found", "No open task with that id.")
-    status = skip_suggestion(daily.records, day, task_id)
-    title = task.get("description") or ""
+    title = _open_task(tasks, task_id).get("description") or ""
+    menu, _ = day_menu(day, daily.records, tasks.records)
+    status = skip_suggestion(daily.records, day, task_id, menu)
     return {
         "files": [daily],
         "title": title,
@@ -404,29 +499,6 @@ def plan_skip_suggestion(day: str, task_id: str, today: str) -> dict:
         "subject": f"focus: skip {_one_line(title)}",
         "unchanged": "Already skipped for that day." if status == "unchanged" else None,
         "saved": "Skipped.",
-    }
-
-
-def plan_drop_pick(day: str, task_id: str, today: str) -> dict:
-    """Take a task out of a day's 2+1 (the reMarkable Today page's swap box):
-    `pfc_writes.drop_pick`. The task stays open."""
-    tomorrow = (date.fromisoformat(today) + timedelta(days=1)).isoformat()
-    _asked_day(day, (today, tomorrow), "A pick can be swapped for today or tomorrow only.")
-    tasks, daily = NdjsonFile(TASKS), NdjsonFile(DAILY_FOCUS)
-    task = next((t for t in tasks.records if t.get("id") == task_id), None)
-    if task is None:
-        raise Stop(2, "not_found", "No task with that id.")
-    status = drop_pick(daily.records, day, task_id)
-    if status == "unknown":
-        raise Stop(2, "not_found", "That task is not an open pick that day.")
-    title = task.get("description") or ""
-    return {
-        "files": [daily],
-        "title": title,
-        "email_linked": False,
-        "subject": f"focus: drop pick {_one_line(title)}",
-        "unchanged": "Already swapped out that day." if status == "unchanged" else None,
-        "saved": "Swapped out.",
     }
 
 
@@ -472,6 +544,10 @@ def plan_retire_anchor(anchor_id: str, today: str) -> dict:
 
 def plan_set_project(project_id: str, active: bool) -> dict:
     projects = NdjsonFile(PROJECTS)
+    if active:
+        on = [r for r in projects.records if r.get("active") is True and r.get("id") != project_id]
+        if len(on) >= ACTIVE_PROJECTS_MAX:
+            raise Stop(2, "refused", f"{ACTIVE_PROJECTS_MAX} projects are already active. Park one first.")
     status = set_project(projects.records, project_id, active)
     if status == "unknown":
         raise Stop(2, "not_found", "No project with that id.")
@@ -511,18 +587,7 @@ def _check_rate_day(args: list[str]) -> None:
             raise Stop(2, "bad_request", USAGE)
 
 
-def _check_set_picks(args: list[str]) -> None:
-    ids = [a for a in args[1:] if not a.startswith("bonus:")]
-    bonus = [a[len("bonus:"):] for a in args[1:] if a.startswith("bonus:")]
-    if len(args) < 2 or not 1 <= len(ids) <= MAX_PICK_IDS or len(bonus) > 1:
-        raise Stop(2, "bad_request", f"Set one to {MAX_PICK_IDS} critical picks and at most one bonus.")
-    if not all(TASK_ID.fullmatch(i) for i in [*ids, *bonus]):
-        raise Stop(2, "bad_request", "That is not a valid id.")
-    if len(set([*ids, *bonus])) != len(ids) + len(bonus):
-        raise Stop(2, "bad_request", "A task can be picked only once.")
-
-
-def _check_skip_suggestion(args: list[str]) -> None:
+def _check_day_and_task(args: list[str]) -> None:
     if len(args) != 2:
         raise Stop(2, "bad_request", USAGE)
     if not TASK_ID.fullmatch(args[1]):
@@ -564,21 +629,31 @@ def parse(argv: list[str]) -> tuple[dict, str, str, list[str]]:
     if not rest:
         raise Stop(2, "bad_request", USAGE)
     action, args = rest[0], rest[1:]
-    shapes = {"complete-task": (TASK_ID, 1), "drop-task": (TASK_ID, 1), "log-habit": (HABIT_ID, 1), "park-focus": (FOCUS_ID, 2),
-              "rate-day": (DAY, None), "set-picks": (DAY, None), "stamp-review": (HABIT_ID, 1),
-              "skip-suggestion": (DAY, None), "drop-pick": (DAY, None), "review-seen": (HABIT_ID, None), "set-area": (RATING_KEY, None), "set-room": (RATING_KEY, None),
+    shapes = {"complete-task": (TASK_ID, 1), "drop-task": (TASK_ID, 1), "move-to-work": (TASK_ID, None), "log-habit": (HABIT_ID, 1), "park-focus": (FOCUS_ID, 2),
+              "rate-day": (DAY, None), "choose": (DAY, None), "unchoose": (DAY, None), "stamp-review": (HABIT_ID, 1),
+              "skip-suggestion": (DAY, None), "review-seen": (HABIT_ID, None), "review-flag": (HABIT_ID, 2), "review-failed": (HABIT_ID, 1),
+              "review-missed": (HABIT_ID, 2), "set-area": (RATING_KEY, None), "set-room": (RATING_KEY, None),
               "retire-anchor": (GROUND_ID, 1), "set-project": (PROJECT_ID, 2)}
+    if action == "store-menu":
+        if args:
+            raise Stop(2, "bad_request", USAGE)
+        return flags, action, "", []
     if action not in shapes:
         raise Stop(2, "bad_request", USAGE)
     pattern, count = shapes[action]
     if action == "rate-day":
         _check_rate_day(args)
-    elif action == "set-picks":
-        _check_set_picks(args)
-    elif action in ("skip-suggestion", "drop-pick"):
-        _check_skip_suggestion(args)
+    elif action in ("skip-suggestion", "choose", "unchoose"):
+        _check_day_and_task(args)
     elif action == "review-seen":
-        if len(args) < 2 or not all(ROW_ID.fullmatch(a) for a in args[1:]):
+        if not args or not all(ROW_ID.fullmatch(a) for a in args[1:]):
+            raise Stop(2, "bad_request", USAGE)
+    elif action == "review-flag":
+        text = args[1].strip() if len(args) == 2 else ""
+        if not text or "\n" in text or "$" in text or len(text) > FLAG_MAX:
+            raise Stop(2, "bad_request", "A flag is one sentence on one line, with no dollar amounts.")
+    elif action == "move-to-work":
+        if not 1 <= len(args) <= MOVE_MAX or not all(TASK_ID.fullmatch(a) for a in args):
             raise Stop(2, "bad_request", USAGE)
     elif action in ("set-area", "set-room"):
         _check_set_rating(args)
@@ -869,23 +944,32 @@ def run(argv: list[str]) -> tuple[int, dict]:
             return plan_complete_task(record_id, today)
         if action == "drop-task":
             return plan_drop_task(record_id, today)
+        if action == "move-to-work":
+            return plan_move_to_work([record_id, *extra], today)
         if action == "log-habit":
             return plan_log_habit(record_id, today, extra[0] if extra else None)
         if action == "rate-day":
             opts = dict(e.split(":", 1) for e in extra[3:])
             hyper = {"yes": True, "no": False}.get(opts.get("hyper"))
             return plan_rate_day(record_id, int(extra[0]), int(extra[1]), int(extra[2]), hyper, today)
-        if action == "set-picks":
-            bonus = next((e[len("bonus:"):] for e in extra if e.startswith("bonus:")), None)
-            return plan_set_picks(record_id, [e for e in extra if not e.startswith("bonus:")], bonus, today)
+        if action == "choose":
+            return plan_choose(record_id, extra[0], today)
+        if action == "unchoose":
+            return plan_unchoose(record_id, extra[0], today)
+        if action == "store-menu":
+            return plan_store_menu(today)
         if action == "stamp-review":
             return plan_stamp_review(record_id, today)
         if action == "skip-suggestion":
             return plan_skip_suggestion(record_id, extra[0], today)
-        if action == "drop-pick":
-            return plan_drop_pick(record_id, extra[0], today)
         if action == "review-seen":
             return plan_review_seen(record_id, list(extra))
+        if action == "review-flag":
+            return plan_review_flag(record_id, extra[0].strip())
+        if action == "review-failed":
+            return plan_review_failed(record_id, today)
+        if action == "review-missed":
+            return plan_review_missed(record_id, extra[0], today)
         if action in ("set-area", "set-room"):
             note = extra[1][len(NOTE_PREFIX):] if len(extra) > 1 else None
             kind, rel = ("area", LIFE_WHEEL) if action == "set-area" else ("room", HOUSEHOLD)
@@ -895,7 +979,7 @@ def run(argv: list[str]) -> tuple[int, dict]:
             return plan_retire_anchor(record_id, today)
         if action == "set-project":
             return plan_set_project(record_id, extra[0] == "active")
-        return plan_park_focus(record_id, extra[0] == "on")
+        return plan_park_focus(record_id, extra[0] == "on", today)
 
     base = {"action": action, "id": record_id}
     if not flags["dry_run"]:
@@ -913,10 +997,12 @@ def run(argv: list[str]) -> tuple[int, dict]:
     lock_path = REPO / LOCK
     lock_path.parent.mkdir(parents=True, exist_ok=True)
     with open(lock_path, "a") as lock:
-        try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            raise Stop(3, "busy", "Another change is still being saved.") from None
+        # The daily sync holds this lock for its whole run (with_write_lock.py names it).
+        if os.environ.get("PFC_WRITE_LOCK_HELD") != str(lock_path.resolve()):
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                raise Stop(3, "busy", "Another change is still being saved.") from None
 
         sync_before_write()
         result = plan()

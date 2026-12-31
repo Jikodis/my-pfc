@@ -1,6 +1,6 @@
 # Trello dashboard install guide
 
-The Trello dashboard renders your PFC system — the same bands as the web home page, in the same order (body first, today's 2+1, habits, the week, focuses, projects, trends, areas, values, visions, front-of-mind anchors), plus every open task — onto a single board you can glance at from your phone. Two-way completion sync lets you mark tasks and habits done directly from an Android home-screen widget. For any profile where "externalize state" matters (ADHD, autism, low story memory), this visual layer is the highest-leverage upgrade you can make after the core system is running.
+The Trello dashboard renders your PFC system — the same bands as the web home page, in the same order (body first, today's task menu, habits, the week, focuses, projects, trends, areas, values, visions, front-of-mind anchors), plus every open task — onto a single board you can glance at from your phone. Two-way completion sync lets you mark tasks and habits done directly from an Android home-screen widget. For any profile where "externalize state" matters (ADHD, autism, low story memory), this visual layer is the highest-leverage upgrade you can make after the core system is running.
 
 **Tier:** 2 unlock. Do the [Tier 1 quickstart](../../README.md) first. This setup takes ~15–20 minutes and requires a Trello account.
 
@@ -10,7 +10,7 @@ The Trello dashboard renders your PFC system — the same bands as the web home 
 
 - Trello account (free tier is sufficient — no paid subscription required).
 - Tier 1 quickstart complete: `.env` exists, `python3` dependencies installed, at least one checkin has run successfully.
-- Optional but recommended: the Calendar integration already set up (`docs/install/connectors.md`). The `🗓️ Week` list degrades gracefully without it, but lands much better when it's live. (Email has no dashboard list — labeled emails become tasks via `/pfc-email-triage` and show up as ordinary task cards.)
+- Optional but recommended: the Calendar integration already set up (`docs/install/connectors.md`). The `🗓️ Week` list degrades gracefully without it, but lands much better when it's live. (Email has no dashboard list — starred emails become tasks via `/pfc-email-triage` and show up as ordinary task cards.)
 
 ---
 
@@ -24,11 +24,11 @@ Create one board in Trello. It will host both the `📥 Inbox` capture list and 
 |---|------|---------------|
 | 1 | `📥 Inbox` | Your captures (never touched by the render) |
 | 2 | `🦸 Body first` | The `🤖 Brief`, last night's sleep against target, the day's rating card while it is unrated |
-| 3 | `✅ The 2+1` | Today's picks (tick to complete, archive to drop), tomorrow's picks in the evening, then one card with what needs you, why today, and hand-offs |
+| 3 | `🍽️ Pick from these` | Today's task menu (tick to complete, archive to hide for the day), tomorrow's menu in the evening, then one card with what needs you, why today, and hand-offs |
 | 4 | `☀️ Habits` | Daily then monthly habits (tick to log) |
 | 5 | `🗓️ Week` | One card per day of the next seven |
 | 6 | `🎯 Focuses` | This quarter's focuses with their lights |
-| 7 | `🛠️ Projects` | Active projects with their gauges, then parked and on deck |
+| 7 | `🛠️ Projects` | Active projects with their gauges, then the parked ones as one card |
 | 8 | `📈 Trends` | The last 30 days |
 | 9 | `🧭 Areas` | The plate, each life area, then the household rooms |
 | 10 | `💎 Values` | Your values and the question of the day |
@@ -132,7 +132,7 @@ Place these on whichever home screen you actually look at. You do not need all o
 | Board (whole dashboard) | One-tap launcher; full system glance | Opens the board in the Trello app |
 | List: `📥 Inbox` | Voice-dictated capture from anywhere | Add a card via `+`; processed later by `/pfc-trello-inbox` |
 | List: `🦸 Body first` | Last night against target, and the day's rating card | Tick one number in each of Energy, Mood and Focus; the next sync saves the rating |
-| List: `✅ The 2+1` | Today's focus tasks at a glance | Tick the checkbox to complete; archive a card to drop that pick |
+| List: `🍽️ Pick from these` | Today's task menu at a glance | Tick the checkbox to complete; archive a card for "not today" |
 | List: `☀️ Habits` | Daily and monthly habits | Tick off habits; the next sync or render pulls the log in |
 | List: `🛠️ Projects` | Quick project-status read-out (% complete in titles) | View only — full editing happens in repo via skills |
 | List: `🗓️ Week` | The next seven days, one card per day (PFC scaffolding and known weekly patterns filtered out) | View only — adjust via your real calendar app |
@@ -141,7 +141,7 @@ Place these on whichever home screen you actually look at. You do not need all o
 
 ### Why interactive lists matter
 
-Marking a 2+1 task or a daily habit complete from the widget (one tap) is the difference between "I'll log it when I'm at my computer" and "I logged it the instant I did it." The two-way sync built into `pfc-evening-checkin` (and the optional morning daily sync job, [`daily-sync.md`](daily-sync.md)) pulls those completions back into the canonical NDJSON files — no manual reconciliation needed.
+Marking a menu task or a daily habit complete from the widget (one tap) is the difference between "I'll log it when I'm at my computer" and "I logged it the instant I did it." The two-way sync built into `pfc-evening-checkin` (and the optional morning daily sync job, [`daily-sync.md`](daily-sync.md)) pulls those completions back into the canonical NDJSON files — no manual reconciliation needed.
 
 ### iOS
 
@@ -154,7 +154,7 @@ Trello's iOS app does not ship a true home-screen list widget at the time of wri
 
 ### Verify
 
-After setting up a widget, mark a habit or 2+1 task complete from the home screen. Then run `/pfc-sync-trello` (or wait for the next checkin) and confirm the completion landed in `7-habits/_data/habits-daily.ndjson` or `6-tasks/_data/tasks.ndjson`. If it didn't, see the troubleshooting section below.
+After setting up a widget, mark a habit or menu task complete from the home screen. Then run `/pfc-sync-trello` (or wait for the next checkin) and confirm the completion landed in `7-habits/_data/habits-daily.ndjson` or `6-tasks/_data/tasks.ndjson`. If it didn't, see the troubleshooting section below.
 
 ---
 
@@ -163,10 +163,10 @@ After setting up a widget, mark a habit or 2+1 task complete from the home scree
 `pfc-evening-checkin` includes Trello sync steps that fire automatically when `TRELLO_DASHBOARD_BOARD_ID` is set. Nothing further to configure.
 
 - Start of the check-in: any `dueComplete: true` card you ticked from the widget triggers the matching task completion or habit log in the repo.
-- End of the check-in: the whole board re-renders, so `✅ The 2+1` shows the picks the day's `daily-focus.ndjson` record holds (tomorrow's from 6 PM on) and an unfinished pick returns to `✅ Tasks`.
-- Every sync also saves the `🦸 Body first` rating card once each list has one tick, drops a pick whose `✅ The 2+1` card you archived, and, before 6 PM on a day with no picks, sets the home page's suggestions as the 2+1. Those three commit and push their own file.
+- End of the check-in: the whole board re-renders, so `🍽️ Pick from these` shows today's menu (and tomorrow's from 6 PM on); every other open task is in `✅ Tasks`.
+- Every sync also saves the `🦸 Body first` rating card once each list has one tick, and hides a task for the day when you archived its `🍽️ Pick from these` card. Those two commit and push their own file.
 - Optional: the daily sync job runs the same sync each morning, so ticks reach the repo on days you skip the check-in ([`daily-sync.md`](daily-sync.md), `PFC_DAILY_SYNC=1`).
-- Every web UI write re-renders the board afterward, so `✅ The 2+1` follows the picks set on the home page.
+- Every web UI write re-renders the board afterward, so `🍽️ Pick from these` follows what you chose on the home page.
 - A `post-commit` git hook re-renders the board whenever a mirrored file is committed outside a skill — see `.githooks/post-commit`. Install it with `cp .githooks/* .git/hooks/ && chmod +x .git/hooks/{pre,post}-commit`.
 - Fail-safe: any Trello API error logs 🟡 and the check-in continues — Trello state never blocks the workflow.
 

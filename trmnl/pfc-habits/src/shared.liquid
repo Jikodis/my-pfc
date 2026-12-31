@@ -1,8 +1,9 @@
 {%- comment -%}
 PFC Habits - mirrors the Habits band of the web home page (`/`): the headline is the
-page's "N of M daily habits logged today"; then only the daily habits still to log, each
-noting when yesterday was logged. Logged and automatic habits fold into counts, and the
-monthly habits into one line. Payload: `trmnl_home.habits_payload`.
+page's "N of M daily habits done today"; then every measured daily habit with its state
+word (Done / Not yet / Not done / No data, where No data means the wearable sent nothing),
+the monthly line, and the one hand-rated habit of the day with the light you set for it.
+Payload: `trmnl_home.habits_payload`.
 
 E-ink rules: no emoji, no inline styles, framework classes only. A light is a shape
 plus a word (`status_shape`): square RED, triangle YELLOW, circle GREEN; `status_chip`

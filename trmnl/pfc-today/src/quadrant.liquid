@@ -1,10 +1,12 @@
 <div class="layout layout--col layout--top">
   <div class="col gap--small stretch-x">
-    {% for p in picks %}
-      <span class="label" data-clamp="2">{{ p.kind }}{% if p.done %} (done){% endif %}: {{ p.title }}</span>
-    {% else %}
-      <span class="title title--small">{{ picks_note }}</span>
+    {% for t in on_it %}
+      <span class="label" data-clamp="2">On it: {{ t.title }}</span>
     {% endfor %}
+    {% for t in menu limit: 4 %}
+      <span class="label" data-clamp="1">{{ t.title }}</span>
+    {% endfor %}
+    {% if menu_note != "" %}<span class="title title--small">{{ menu_note }}</span>{% endif %}
   </div>
 </div>
 

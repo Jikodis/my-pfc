@@ -144,10 +144,41 @@ def test_epub_is_valid_zip_with_mimetype_first(tmp_path):
 
 
 @needs_deps
-def test_speech_text_omits_code_and_tables():
-    t = ext.speech_text("<h2>Intro</h2><p>Use <code>tool_use</code> well.</p><pre>x=1</pre>"
+def test_speech_text_drops_code_blocks_and_tables_and_reads_inline_code():
+    t = ext.speech_text("<h2>Intro</h2><p>Use <code>tool_use</code>, well.</p><pre>x=1</pre>"
                         "<table><tr><td>1</td></tr></table><p>End &amp; out.</p>")
-    assert t == "Intro\n\nUse tool_use well.\n\nCode sample omitted.\n\nTable omitted.\n\nEnd & out."
+    assert t == "Intro\n\nUse tool_use, well.\n\nEnd & out."
+
+
+@needs_deps
+def test_extract_keeps_inline_code_and_drops_new_tab_notes():
+    def fetch(u):
+        raise src.FetchError(403, u)
+    a = ext.extract({"url": "https://ex.com/z", "title": "T", "published": "2025-01-15", "summary": "", "content_html":
+                     "<p>Run <pre>/review</pre> or see the docs (opens in a new tab).</p><pre>a\nb</pre>"}, fetch)
+    assert "<code>/review</code>" in a["html"] and "<pre>a\nb</pre>" in a["html"]
+    assert a["text"] == "Run /review or see the docs."
+
+
+def test_a_partial_post_is_spoken_as_a_summary_that_says_so():
+    said = ai_news.spoken_text({"title": "T", "text": "Short.", "partial": True})
+    assert said.startswith("T.\n\nShort.") and "summary only" in said
+    assert "summary" not in ai_news.spoken_text({"title": "T", "text": "Long.", "partial": False})
+
+
+def test_a_refused_paragraph_does_not_cost_the_episode(monkeypatch):
+    import urllib.error
+
+    def request(text, voice, key, code=400):
+        if "BAD" in text:
+            raise urllib.error.HTTPError("u", code, "refused", {}, None)
+        return text.encode()
+    monkeypatch.setattr(tts, "_request", request)
+    assert tts._speak("one\n\nBAD\n\ntwo", "v", "k") == [b"one", b"two"]
+    assert tts._speak("BAD", "v", "k") == []
+    monkeypatch.setattr(tts, "_request", lambda *a: request(*a, code=500))
+    with pytest.raises(urllib.error.HTTPError):
+        tts._speak("BAD", "v", "k")
 
 
 @needs_deps

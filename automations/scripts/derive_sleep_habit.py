@@ -10,15 +10,24 @@ rates and the Trello card all read the same number. A self-reported habit log
 has holes, and a hole is indistinguishable from a miss at compute time.
 
 Idempotent: re-running rewrites the derived rows in place and never touches a
-row from another source. Nights with no sleep data get no row at all — absence
-already reads as a miss (7-habits/AGENTS.md), and inventing a `false` for a
-night the watch was on the charger would be a fabricated miss.
+row from another source. A night the watch sent nothing for gets a `No data` skip
+row (`skip_reason: "no wearable data"`), so it comes off the days that count instead
+of reading as a miss. Those rows run from the habit's `started`, or the first night the
+watch ever timed if that is later, to yesterday: today is still in progress, and a repo
+with no watch gets none.
 
 Usage: python3 automations/scripts/derive_sleep_habit.py [--dry-run]
 """
 import json
+import os
 import sys
+from datetime import date, datetime, timedelta
 from pathlib import Path
+from zoneinfo import ZoneInfo
+
+import yaml
+
+import habit_kinds
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DAY_TRACKING = REPO_ROOT / "data" / "day-tracking.ndjson"
@@ -29,16 +38,26 @@ HABIT_ID = "sleep-on-time"
 SOURCE = "fitbit-derived"
 
 
-def derived_rows(day_records):
-    """One habit row per night whose sleep timing is actually known."""
-    rows = []
+def derived_rows(day_records, started=None, today=None):
+    """One row per night: done or not when the timing is known, else `No data`.
+
+    `No data` rows are written only when `today` is given, from max(started, the first
+    timed night) to the day before `today`."""
+    rows = {}
     for rec in day_records:
         timing = (rec.get("qqrt") or {}).get("timing")
-        if timing is None:
+        if timing is None or not rec.get("date"):
             continue
-        rows.append({"habit_id": HABIT_ID, "date": rec["date"],
-                     "completed": bool(timing), "source": SOURCE})
-    return rows
+        rows[rec["date"]] = {"habit_id": HABIT_ID, "date": rec["date"],
+                             "completed": bool(timing), "source": SOURCE}
+    if rows and today:
+        day = date.fromisoformat(max(min(rows), started or ""))
+        while day.isoformat() < today:
+            rows.setdefault(day.isoformat(), {
+                "habit_id": HABIT_ID, "date": day.isoformat(), "completed": False, "skipped": True,
+                "skip_reason": habit_kinds.NO_DATA, "source": SOURCE})
+            day += timedelta(days=1)
+    return [rows[d] for d in sorted(rows)]
 
 
 def merge(existing, rows):
@@ -80,32 +99,39 @@ def _write_ndjson(path, records):
     tmp.replace(path)
 
 
-def habit_declared(schema_path=HABIT_SCHEMA, habit_id=HABIT_ID):
-    """True when habit_schema.yaml declares the habit this script writes.
+def declared_habit(schema_path=None, habit_id=HABIT_ID):
+    """The schema's entry for the habit this script writes, or None.
 
     A repo that renamed or removed the habit gets no derived rows, so the
     validator never sees an undeclared habit_id. Rename HABIT_ID above to
     point the script at your own sleep-timing habit.
     """
+    schema_path = schema_path or HABIT_SCHEMA
     if not schema_path.exists():
-        return False
-    return any(line.strip() in (f"- id: {habit_id}", f'- id: "{habit_id}"')
-               for line in schema_path.read_text().splitlines())
+        return None
+    schema = yaml.safe_load(schema_path.read_text()) or {}
+    return next((h for h in schema.get("daily_habits") or [] if h.get("id") == habit_id), None)
 
 
 def main(argv):
-    if not habit_declared():
+    habit = declared_habit()
+    if habit is None:
         print(f"{HABIT_ID}: not declared in config/habit_schema.yaml; nothing to derive.")
         return 0
     days = _read_ndjson(DAY_TRACKING)
-    rows = derived_rows(days)
+    today = datetime.now(ZoneInfo(os.environ.get("LOCAL_TZ") or "America/Denver")).date().isoformat()
+    # A habit you log by hand (no `auto_derived`) keeps the watch's verdicts but gets no
+    # `No data` rows: your own log is the feed there.
+    rows = derived_rows(days, habit_kinds.started(habit), today if habit.get("auto_derived") else None)
     existing = _read_ndjson(HABITS_DAILY)
     merged = merge(existing, rows)
 
     added = len(merged) - len(existing)
     on_target = sum(1 for r in rows if r["completed"])
-    print(f"{HABIT_ID}: {len(rows)} nights with known timing, "
-          f"{on_target} on target ({round(100 * on_target / len(rows)) if rows else 0}%)")
+    no_data = sum(1 for r in rows if r.get("skipped"))
+    timed = len(rows) - no_data
+    print(f"{HABIT_ID}: {timed} nights with known timing, "
+          f"{on_target} on target ({round(100 * on_target / timed) if timed else 0}%), {no_data} No data")
     if "--dry-run" in argv:
         print(f"(dry run — would write {len(merged)} rows, {added:+d} vs current)")
         return 0

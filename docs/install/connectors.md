@@ -79,8 +79,8 @@ Skills that call into Calendar or Gmail will silently skip those blocks. Nothing
 
 | Skill | What you lose |
 |---|---|
-| `pfc-evening-checkin` | Tomorrow's schedule context; anchor-slot annotation for the 2+1 |
-| `pfc-schedule-focus` | Entire skill is calendar-only — schedules 2+1 onto primary calendar |
+| `pfc-evening-checkin` | Tomorrow's schedule context |
+| `pfc-schedule-focus` | Entire skill is calendar-only — puts the tasks you chose onto the primary calendar |
 | `pfc-evening-checkin` | Tomorrow's schedule preview block |
 | `pfc-render-trello` and the daily sync job | The `🗓️ Week` list and `data/calendar-cache.json` (the TRMNL `pfc-week` screen) |
 
@@ -88,7 +88,7 @@ Skills that call into Calendar or Gmail will silently skip those blocks. Nothing
 
 | Skill | What you lose |
 |---|---|
-| `pfc-email-triage` | Entire skill is email-only — triage inbox by priority label |
+| `pfc-email-triage` | Entire skill is email-only — triage inbox by star |
 | `pfc-email-triage` | Email→task pipeline (Step 0 reconciliation) |
 | Daily sync job (`scripts/daily-sync.sh`) | Its inbox-to-task reconcile step (it runs `pfc-email-triage` Step 0) |
 

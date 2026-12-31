@@ -12,7 +12,7 @@ def _home(**over):
             {"key": "kitchen", "label": "Kitchen", "light": "red", "note": "Dishes piled"},
             {"key": "garage", "label": "Garage", "light": "yellow", "note": None},
             {"key": "pantry", "label": "Pantry", "light": "green", "note": None}]},
-        "trends": [{"name": "Picks done", "light": "red", "why": "0 of 4 critical picks done"},
+        "trends": [{"name": "Done from the menu", "light": "red", "why": "0 of 4 days"},
                    {"name": "Mood", "light": "green", "why": "avg 5.0 over 1 rated days"}],
         "projects": {"active": [], "other": []},
         "areas": {"date": "2025-11-06", "stale": False, "rows": []},
@@ -39,9 +39,9 @@ def test_household_says_stale_like_the_web():
 
 def test_trends_rows_with_their_why():
     cards = trello_home.render_trends(_home())
-    assert [c.name for c in cards] == ["🔴 Picks done — 0 of 4 critical picks done",
+    assert [c.name for c in cards] == ["🔴 Done from the menu — 0 of 4 days",
                                        "🟢 Mood — avg 5.0 over 1 rated days"]
-    assert cards[0].pfc_id == "trend-picks-done"
+    assert cards[0].pfc_id == "trend-done-from-the-menu"
 
 
 def _prow(pid, name, pct, light=None, idle=3, stalled=False, pace=None, est=None, late=None, nxt=None):
@@ -122,16 +122,17 @@ def test_visions_borrow_their_focus_and_project_lights_and_rest_dormant():
     assert ai.pfc_id == "vision-ai"
     assert "Focus 🟡 Build course · 1 of 4 via h" in ai.body and "Project 0% Woodworking course · idle 3d" in ai.body
     assert "status: active" not in ai.body and "# Ship a side project" in ai.body
-    assert "Focus 🅿️ Chess: parked" in cards[3].body
 
 
-def test_parked_and_on_deck_projects_fold_into_one_closing_card():
-    home = _home(projects={"active": [], "other": [
-        {"id": "p1", "name": "Guitar lessons", "status": "on-deck", "pct": 50},
+def test_parked_projects_fold_into_one_closing_card_and_a_critical_one_leads():
+    late, star = _prow("p-a", "Late one", 10), {**_prow("p-b", "Starred", 20), "critical": True}
+    home = _home(projects={"active": [{**late, "light": "red"}, star], "other": [
+        {"id": "p1", "name": "Guitar lessons", "status": "parked", "pct": 50},
         {"id": "p2", "name": "Learn to Cook", "status": "parked", "pct": 0}]})
-    [card] = trello_home.render_projects(home, [])
-    assert card.name == "Parked and on deck (2)"
-    assert card.body.splitlines()[:2] == ["On deck: Guitar lessons (50%)", "Parked: Learn to Cook (0%)"]
+    first, second, card = trello_home.render_projects(home, [])
+    assert first.name.startswith("⭐ ") and "Starred" in first.name and "Late one" in second.name
+    assert card.name == "Parked (2)"
+    assert card.body.splitlines()[:2] == ["Guitar lessons (50%)", "Learn to Cook (0%)"]
 
 
 def _body_home(**over):
@@ -169,22 +170,22 @@ def test_body_first_has_no_rating_card_once_the_day_is_rated():
     assert all(c.pfc_type != "rate-day" for c in cards)
 
 
-def _picks_home(**over):
-    base = {"evening": False, "pick_date": "2025-11-10",
+def _menu_home(**over):
+    base = {"evening": False, "tomorrow_menu": None,
             "focus_of_day": {"id": "f", "title": "Guitar", "vision": "Play for friends", "value": "Family"},
             "handoffs": [{"id": "t9", "title": "Book a checkup", "why": []}],
             "needs_you": [{"kind": "deadline", "id": "t1", "title": "Renew tags", "why": "overdue since",
                            "date": "2025-11-05"}],
-            "due_review": None, "tour_look": {"kind": "red_focus", "title": "Guitar", "detail": "red for 8 weeks",
+            "review": None, "tour_look": {"kind": "red_focus", "title": "Guitar", "detail": "red for 8 weeks",
                                               "date": None}}
     base.update(over)
     return base
 
 
-def test_the_2plus1_list_wraps_the_picks_like_the_web_band():
-    pick = trello_render.Card(pfc_id="t2", pfc_type="task", list_name="✅ The 2+1", name="🔴 AA (S) - X", body="")
-    cards = trello_home.render_picks(_picks_home(), [pick])
-    # The picks, then one card holding the rest of the band (no Why or hand-off cards).
+def test_the_menu_list_wraps_the_rows_like_the_web_band():
+    pick = trello_render.Card(pfc_id="t2", pfc_type="task", list_name="🍽️ Pick from these", name="🔴 AA (S) - X", body="")
+    cards = trello_home.render_menu(_menu_home(), [pick])
+    # The menu, then one card holding the rest of the band (no Why or hand-off cards).
     assert [c.name for c in cards] == ["🔴 AA (S) - X", "🔴 What needs you: 2"]
     assert cards[1].body.splitlines() == [
         "What needs you:", "• Renew tags — overdue since Wed Nov 5", "• Look at: Guitar red for 8 weeks", "",
@@ -193,11 +194,12 @@ def test_the_2plus1_list_wraps_the_picks_like_the_web_band():
     assert [c.pos for c in cards] == sorted(c.pos for c in cards)
 
 
-def test_from_the_evening_the_2plus1_list_shows_tomorrow():
-    home = _picks_home(evening=True, pick_date="2025-11-11", handoffs=[], needs_you=[], tour_look=None,
-                       tomorrow_picks={"critical": [{"title": "A"}, {"title": "B"}], "bonus": {"title": "C"}})
-    cards = trello_home.render_picks(home, [])
-    assert [c.name for c in cards] == ["Tomorrow, Tue Nov 11: A · B · bonus C", "ℹ️ Why today, and hand-offs"]
+def test_from_the_evening_the_menu_list_shows_tomorrow():
+    home = _menu_home(evening=True, handoffs=[], needs_you=[], tour_look=None,
+                       tomorrow_menu={"date": "2025-11-11", "on_it": [{"title": "A"}],
+                                      "ranked": [{"title": "B"}], "back": [{"title": "C"}]})
+    cards = trello_home.render_menu(home, [])
+    assert [c.name for c in cards] == ["Tomorrow, Tue Nov 11: A · B", "ℹ️ Why today, and hand-offs"]
 
 
 def test_week_is_one_card_per_day_with_the_rest_counted():

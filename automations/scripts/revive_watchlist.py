@@ -21,6 +21,7 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import Iterable, Optional
 
+import home_data
 import project_gauges
 
 # Thresholds (per design spec; tune by editing here). Signal A's own threshold,
@@ -28,7 +29,7 @@ import project_gauges
 SIGNAL_B_ZERO_PARTS_DAYS = 14 # active project at 0 completed parts since started
 SIGNAL_C_TASK_AGE_DAYS = 30   # open task age
 SIGNAL_D_HIGH_IMPACT_DAYS = 7 # high-impact open task age
-SIGNAL_E_CARRY_DAYS = 3       # carried in 2+1 ≥ K distinct days
+SIGNAL_E_CARRY_DAYS = 3       # chosen from the menu ≥ K distinct days
 SIGNAL_F_DORMANT_DAYS = 10    # active project no task_event activity
 COOLDOWN_DAYS = 7             # skip suppresses item for N days
 
@@ -78,9 +79,7 @@ class WatchlistItem:
 @dataclass
 class DailyFocus:
     date: str
-    critical: list[str] = field(default_factory=list)
-    bonus: Optional[str] = None
-    project: Optional[str] = None
+    chosen: list[str] = field(default_factory=list)
 
 
 def _parse_date(s: Optional[str]) -> Optional[date]:
@@ -181,18 +180,13 @@ def detect_signal_e_carry_forward(
     focuses: Iterable[DailyFocus],
     today: date,
 ) -> list[WatchlistItem]:
-    """Signal E: same open task in 2+1 (any slot) ≥3 distinct days.
+    """Signal E: same open task chosen from the menu on ≥3 distinct days.
 
     Caller suppresses once-per-task via the cooldown / prior-revive logic in Task 9.
     """
     by_id: dict[str, set[str]] = {}
     for f in focuses:
-        ids = set(f.critical)
-        if f.bonus:
-            ids.add(f.bonus)
-        if f.project:
-            ids.add(f.project)
-        for tid in ids:
+        for tid in f.chosen:
             by_id.setdefault(tid, set()).add(f.date)
 
     out: list[WatchlistItem] = []
@@ -205,7 +199,7 @@ def detect_signal_e_carry_forward(
                 item_type="task",
                 item_id=tid,
                 signals=["E"],
-                detail=f"carried in 2+1 {len(dates)} distinct days without completion",
+                detail=f"chosen on {len(dates)} days without finishing",
             ))
     return out
 
@@ -353,8 +347,11 @@ def load_projects(repo_root: Path) -> list[Project]:
 
 def load_tasks(repo_root: Path) -> list[Task]:
     rows = _load_ndjson(repo_root / "6-tasks/_data/tasks.ndjson")
+    projects = {p.get("id"): p for p in _load_ndjson(repo_root / "5-projects/_data/projects.ndjson")}
     out: list[Task] = []
     for r in rows:
+        if home_data.is_work_task(r, projects):  # on the Work tab only, never slipping here
+            continue
         out.append(Task(
             id=r["id"], status=r["status"], description=r["description"],
             impact=r["impact"], urgency=r["urgency"],
@@ -372,9 +369,7 @@ def load_focuses(repo_root: Path) -> list[DailyFocus]:
     for r in rows:
         out.append(DailyFocus(
             date=r["date"],
-            critical=list(r.get("critical") or []),
-            bonus=r.get("bonus"),
-            project=r.get("project"),
+            chosen=list(r.get("chosen") or []),
         ))
     return out
 

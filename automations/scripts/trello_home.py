@@ -7,10 +7,10 @@ Nothing here computes a rule; it only words and orders what home_data returns.
 
     🦸 Body first   the 🤖 Brief, last night's verdict, the rating card while the day
                     is unrated, the levers off target, the green ones folded
-    ✅ The 2+1      the Why line around the pick cards, tomorrow's picks from the
-                    evening, the hand-offs and What needs you
+    🍽️ Pick from these  today's menu cards, tomorrow's menu from the evening, then the
+                    Why line, the hand-offs and What needs you
     🗓️ Week         one card per day of the next seven
-    🛠️ Projects     the Projects band plus the project gauges, then parked and on deck
+    🛠️ Projects     the Projects band plus the project gauges, then parked
     📈 Trends       the web Trends band, the last 30 days
     🧭 Areas        the plate, each area with its items and hours, then the household
     💎 Values       the values (trello_render), then the question of the day
@@ -26,8 +26,8 @@ from datetime import date
 
 from home_data import STALLED_PROJECT_DAYS
 
-from trello_render import (Card, COLOR_EMOJI, FOCUS_PARKED_MARKER, PRIORITY_TIER_EMOJI,  # noqa: F401
-                           AREAS_LIST, BODY_LIST, PICKS_LIST, PROJECTS_LIST, TRENDS_LIST,
+from trello_render import (Card, COLOR_EMOJI, PRIORITY_TIER_EMOJI,  # noqa: F401
+                           AREAS_LIST, BODY_LIST, MENU_LIST, PROJECTS_LIST, TRENDS_LIST,
                            VALUES_LIST, VISIONS_LIST, WEEK_LIST, RATE_GROUPS, RATE_HOW, RATE_ITEMS,
                            RATE_PREFIX, _deadline_to_due, _lifewheel_color, _priority_plain_label,
                            short_day)
@@ -128,36 +128,26 @@ def render_body(home) -> list:
     return positioned(cards, start=2)
 
 
-# ── ✅ The 2+1 ─────────────────────────────────────────────────────────────────
+# ── 🍽️ Pick from these ────────────────────────────────────────────────────────
 
-def _pick_titles(picks):
-    rows = [p["title"] for p in picks["critical"]]
-    if picks.get("bonus"):
-        rows.append(f"bonus {picks['bonus']['title']}")
-    return rows
-
-
-def render_picks(home, pick_cards) -> list:
-    """The web 2+1 band: the interactive pick cards first, tomorrow's picks from the
-    evening, then ONE card for everything else in the band (extra cards in a list the
-    user ticks off are clutter). Its title counts what needs the user; its description
-    holds What needs you, the Why line and the hand-offs."""
-    cards = list(pick_cards)
-    if home["evening"]:
-        tomorrow = home.get("tomorrow_picks")
-        when = short_day(home["pick_date"])
-        if tomorrow and (tomorrow["critical"] or tomorrow.get("bonus")):
-            rows = _pick_titles(tomorrow)
-            cards.append(Card(pfc_id="tomorrow-picks", pfc_type="tomorrow", list_name=PICKS_LIST,
-                              name=f"Tomorrow, {when}: {' · '.join(rows)}"[:200], body="\n".join(rows)))
-        else:
-            cards.append(Card(pfc_id="tomorrow-picks", pfc_type="tomorrow", list_name=PICKS_LIST,
-                              name=f"Tomorrow, {when}: no picks set yet",
-                              body="Set them on the web home page or in chat."))
+def render_menu(home, menu_cards) -> list:
+    """The web Pick from these band: the interactive menu cards first, tomorrow's menu
+    from the evening, then ONE card for everything else in the band (extra cards in a
+    list the user ticks off are clutter). Its title counts what needs the user; its
+    description holds What needs you, the Why line and the hand-offs."""
+    cards = list(menu_cards)
+    tomorrow = home.get("tomorrow_menu")
+    if tomorrow:
+        when = short_day(tomorrow["date"])
+        titles = [r["title"] for r in tomorrow["on_it"] + tomorrow["ranked"]]
+        cards.append(Card(pfc_id="tomorrow-menu", pfc_type="tomorrow", list_name=MENU_LIST,
+                          name=f"Tomorrow, {when}: {' · '.join(titles) or 'nothing to pick'}"[:200],
+                          body="\n".join(titles) or "No open task is ready for tomorrow yet."))
     rows = [f"{n['title']} — {n['why']}" + (f" {short_day(n['date'])}" if n.get("date") else "")
-            for n in home.get("needs_you") or []]
-    if home.get("due_review"):
-        rows.append(f"Review due: {home['due_review']['label']}")
+            for n in home.get("needs_you") or [] if not n.get("on_menu")]  # a menu card shows its own date
+    review = home.get("review")
+    if review:
+        rows.append(("" if review.get("big") else "Review, ") + f"{review['label']}: {'; '.join(review_rows(review))}")
     look = home.get("tour_look")
     if look:
         rows.append(f"Look at: {look['title']} {look.get('detail') or ''}".rstrip()
@@ -174,7 +164,7 @@ def render_picks(home, pick_cards) -> list:
                      "or in chat:\n" + "\n".join(f"• {t['title']}" for t in home["handoffs"]))
     if parts:
         name = f"🔴 What needs you: {len(rows)}" if rows else "ℹ️ Why today, and hand-offs"
-        cards.append(Card(pfc_id="needs-you", pfc_type="needs-you", list_name=PICKS_LIST,
+        cards.append(Card(pfc_id="needs-you", pfc_type="needs-you", list_name=MENU_LIST,
                           name=name, body="\n\n".join(parts)))
     return positioned(cards)
 
@@ -224,11 +214,11 @@ def _idle_text(row):
 
 
 def _project_key(row):
-    return (RANK.get(row.get("light"), 3), 0 if row.get("stalled") else 1, -(row.get("days_idle") or 0))
+    return (0 if row.get("critical") else 1, RANK.get(row.get("light"), 3), 0 if row.get("stalled") else 1, -(row.get("days_idle") or 0))
 
 
 def render_projects(home, projects, plain_color_labels=None) -> list:
-    """The web Projects band's active projects with the project gauges, red first:
+    """The web Projects band's active projects with the project gauges, critical first (⭐), then red:
     on-time light (only with a deadline), percent, pace and estimated finish, days idle.
     The priority stays as the card's label colour; the title's circle is the light."""
     plain_color_labels = plain_color_labels or {}
@@ -240,7 +230,7 @@ def render_projects(home, projects, plain_color_labels=None) -> list:
         bits = [f"{row['pct']}% {row['name']}"]
         if _idle_text(row):
             bits.append(_idle_text(row))
-        name = _titled(_dot(row.get("light")), " · ".join(bits))
+        name = ("⭐ " if row.get("critical") else "") + _titled(_dot(row.get("light")), " · ".join(bits))
         lines = []
         if row.get("pace") is not None:
             lines.append(f"Pace: {row['pace']:g} parts a week · finish about {_month_day(row['est_finish'])}")
@@ -270,9 +260,8 @@ def render_projects(home, projects, plain_color_labels=None) -> list:
     other = home["projects"]["other"]
     if other:
         cards.append(Card(pfc_id="projects-other", pfc_type="projects-other", list_name=PROJECTS_LIST,
-                          name=f"Parked and on deck ({len(other)})",
-                          body="\n".join(f"{'On deck' if p['status'] == 'on-deck' else p['status'].capitalize()}: "
-                                         f"{p['name']} ({p['pct']}%)" for p in other)
+                          name=f"Parked ({len(other)})",
+                          body="\n".join(f"{p['name']} ({p['pct']}%)" for p in other)
                                + "\n\nActivate one on the web home page or in chat."))
     return positioned(cards)
 
@@ -380,7 +369,6 @@ def render_visions(home, focus_records, projects, vision_files) -> list:
         under = [f for f in home["focus"]
                  if links.get(f["focus_id"], {}).get("type") == "vision" and links[f["focus_id"]].get("ref") == v["id"]]
         live = [f for f in under if not f.get("parked")]
-        parked = [f for f in under if f.get("parked")]
         projs = [r for r in home["projects"]["active"] if raw.get(r["id"], {}).get("vision") == v["id"]]
         lights = [f["status"] for f in live if f["status"] in RANK] or [r["light"] for r in projs if r.get("light")]
         lead = min(lights, key=RANK.get) if lights else None
@@ -398,8 +386,6 @@ def render_visions(home, focus_records, projects, vision_files) -> list:
             p = f.get("primary") or {}
             rate = f" · {p['completed']} of {p['target']} via {p['habit_id']}" if p.get("target") else ""
             lines.append(f"Focus {_titled(_dot(f['status']), f['title'])}{rate}")
-        for f in parked:
-            lines.append(f"Focus {FOCUS_PARKED_MARKER} {f['title']}: parked")
         for r in projs:
             idle = f" · {_idle_text(r)}" if _idle_text(r) else ""
             lines.append(f"Project {_titled(_dot(r.get('light')), str(r['pct']) + '% ' + r['name'])}{idle}")
@@ -425,7 +411,6 @@ def render_visions(home, focus_records, projects, vision_files) -> list:
 BRIEF_ID = "duet-brief"
 BRIEF_MAX_RED = 5
 PULSE_DOT = {"RED": "🔴", "YELLOW": "🟡", "GREEN": "🟢"}
-BRIEF_TIERS = ("weekly", "monthly", "quarterly")
 
 
 def clock(when):
@@ -439,25 +424,17 @@ def _naive(iso):
     return datetime.fromisoformat(iso).replace(tzinfo=None)
 
 
-def current_review(home):
-    """The one review every surface shows now (`review_forms.current_review`), or None
-    when nothing is due, nothing asks anything, or building the form fails: the brief
-    then falls back to the plain count."""
-    try:
-        import review_forms
-        return review_forms.current_review(home, home["date"])
-    except Exception:
-        return None
-
-
-def due_reviews(home):
-    """Every due review as [(days overdue or None, ledger row)], never done first, then
-    most overdue (`review_forms.due_reviews`), or [] when the ledger can't be read."""
-    try:
-        import review_forms
-        return review_forms.due_reviews(home["date"])
-    except Exception:
-        return []
+def review_rows(review):
+    """What the current review asks, each as `title (option / option)`: the same rows as
+    every other surface, with no count of what is due and no lateness."""
+    out = []
+    for s in (review or {}).get("sections") or []:
+        if s["kind"] == "prompt":
+            out.append(s["question"])
+            continue
+        opts = f" ({' / '.join(s['options'])})" if s.get("options") else ""
+        out += [f"{r['title']}{opts}" for r in s["rows"]]
+    return out
 
 
 def feature_scorecard(home):
@@ -475,21 +452,6 @@ def quarter_of(day):
     return f"{day[:4]}-Q{(int(day[5:7]) - 1) // 3 + 1}"
 
 
-def _overdue(days):
-    return "never done" if days is None else f"{days} days overdue"
-
-
-def _first_step(review):
-    """The first thing the current review asks, as one line."""
-    for s in review.get("sections") or []:
-        if s["kind"] == "prompt":
-            return s["question"]
-        if s.get("rows"):
-            rows = ", ".join(r["title"] for r in s["rows"][:3])
-            return f"{s['title']}: {rows} ({' / '.join(s['options'])})"
-    return None
-
-
 def _red_items(home):
     items = [(f["title"], "focus") for f in home["focus"] if f["status"] == "red" and not f.get("parked")]
     items += [(p["name"], "project") for p in home["projects"]["active"] if p.get("light") == "red"]
@@ -499,15 +461,16 @@ def _red_items(home):
     return items
 
 
-def render_brief(home, habits, day_tracking, now, last_sync, review=None, overdue=(),
-                 focus_rows=(), features=()) -> Card:
+BRIEF_MENU_SHOWN = 3  # the top of the ranked menu; the rest is on the board
+
+
+def render_brief(home, habits, day_tracking, now, last_sync, focus_rows=(), features=()) -> Card:
     """One read-only card a proactive agent (Claude Duet) reads to get the whole day
     in one fetch: short labelled lines, titles never ids, 12-hour times, every number
     high-is-good, all from the same sources as the rest of the board (home_data, the
     daily habit counts). `last_sync` is the local ISO time of the last Trello-to-repo
-    sync on this machine, or None. `review` is `current_review(home)`: the one review up
-    now, with how overdue it is and its first question. `overdue` is `due_reviews(home)`
-    (the most overdue per kind), `focus_rows` the focus registry (each focus's quarter
+    sync on this machine, or None. The review is `home["review"]`, the one up now,
+    as its rows. `focus_rows` the focus registry (each focus's quarter
     tag), `features` the scorecard rows (`feature_scorecard`). The Duet routines can't
     read the repo, so every nudge's facts live here."""
     lines = []
@@ -518,16 +481,11 @@ def render_brief(home, habits, day_tracking, now, last_sync, review=None, overdu
         row = next((r for r in day_tracking if r.get("date") == target["date"]), {})
         lines.append(f"Rating: {short_day(target['date'])} rated {row.get('rating')}/5")
 
-    picks = home.get("picks")
-    if picks and (picks["critical"] or picks.get("bonus")):
-        rows = [(p["title"], p["done"], "") for p in picks["critical"]]
-        if picks.get("bonus"):
-            rows.append((picks["bonus"]["title"], picks["bonus"]["done"], "bonus "))
-        done = sum(1 for _, d, _ in rows if d)
-        lines.append(f"2+1 today, {done} of {len(rows)} done: "
-                     + "; ".join(f"{kind}{t} ({'done' if d else 'not done'})" for t, d, kind in rows))
-    else:
-        lines.append("2+1 today: none set")
+    menu = home["menu"]
+    ranked = [r["title"] for r in menu["ranked"]][:BRIEF_MENU_SHOWN]
+    on_it = [r["title"] for r in menu["on_it"]]
+    lines.append(f"Menu today: {' · '.join(ranked) or 'nothing to pick'}; "
+                 f"on it: {' · '.join(on_it) or 'nothing chosen yet'}")
 
     if habits:
         done = sum(1 for h in habits if h["done_today"])
@@ -549,25 +507,12 @@ def render_brief(home, habits, day_tracking, now, last_sync, review=None, overdu
     else:
         lines.append("Red: none")
 
+    review = home.get("review")
     if review:
-        kind = f"{review['tier']}, " if review.get("tier") else ""
-        lines.append(f"Review now: {review['label']} ({kind}{_overdue(review.get('overdue_days'))}; "
-                     f"{review['due_count']} due, done one at a time)")
-        step = _first_step(review)
-        if step:
-            lines.append(f"First step: {step}")
-    elif home["reviews_due"]:
-        lines.append(f"Reviews due: {home['reviews_due']}")
+        lines.append(f"Review now: {review['label']}")
+        lines.append("Review rows: " + "; ".join(review_rows(review)))
     else:
-        lines.append("Review now: none due")
-
-    worst = []
-    for tier in BRIEF_TIERS:
-        hit = next(((days, r) for days, r in overdue if r.get("tier") == tier), None)
-        if hit:
-            worst.append(f"{tier} {hit[1]['label']} ({_overdue(hit[0])})")
-    if worst:
-        lines.append("Most overdue by kind: " + "; ".join(worst))
+        lines.append("Review now: none")
 
     live = [f for f in home.get("focus") or [] if not f.get("parked")]
     if live:

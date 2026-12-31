@@ -1,0 +1,23 @@
+# Rules in 6-tasks/_data/recurring.ndjson. Each one makes an ordinary task every time a
+# job comes round (automations/scripts/recurring_tasks.py). scripts/validate.sh checks it.
+#
+# Example, a bill due on the 1st of each month:
+#   {"id":"rec-pay-rent","active":true,"every":1,"unit":"month","start":"2025-02-01",
+#    "lead_days":3,"created":"2025-01-15","task":{"description":"Pay the rent","size":"XS",
+#    "location":"PC","impact":"high","urgency":"high","area":"finances"}}
+
+recurring_task:
+  required_fields:
+    - id          # rec-<slug>, unique
+    - active      # false stops the rule; tasks it already made stay
+    - every       # whole number, 1 or more
+    - unit        # day | week | month
+    - start       # YYYY-MM-DD, the first due date
+    - created     # YYYY-MM-DD, no task is made for a date before this
+    - task        # fields copied to every task
+  optional_fields:
+    - lead_days   # days before the due date the task appears (default 2)
+  task_required_fields: [description, size, location, impact, urgency]
+  task_optional_fields: [notes, agent_doable, area, project]
+  enums:
+    unit: [day, week, month]

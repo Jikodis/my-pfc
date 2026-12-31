@@ -88,7 +88,7 @@ Check `7-habits/_data/habits-monthly.ndjson` against each monthly habit's `frequ
 monthly habit that needs a bookable time slot (a class, a visit, an appointment-style commitment) is a
 **gate**: booking it becomes the first block of the day, and the rest of the chain is built around
 whichever slot comes back. On a genuinely open day, surface a behind-pace monthly commitment above
-ordinary task picks — open days are when it actually fits.
+ordinary menu tasks — open days are when it actually fits.
 
 ### 3b — Current Focus
 
@@ -112,7 +112,7 @@ cut, never another quiet re-listing.
 
 ### 3d — Reviews and projects
 
-Due count from `data/review-ledger.ndjson`; active projects from `5-projects/_data/projects.ndjson`.
+The one review up now (`python3 automations/scripts/review_forms.py`), never a count; active projects from `5-projects/_data/projects.ndjson`.
 
 ---
 
@@ -174,15 +174,8 @@ Show the full chain as a table. **Get a yes before any write.**
 
 Then:
 
-1. **Move the day's `PFC - 🎯 2+1 anchor` instance into the chain — never delete it.** The 2+1 still
-   exists on an open day; it just stops being a separate 30-minute container off to one side. Update the
-   instance (`<seriesId>_<YYYYMMDD>T…`) so it *becomes* the block where critical 1 actually happens:
-   retime it to that block, title it `PFC - 🎯 2+1: <critical 1 gist>`, and list all three picks in the
-   description with a note of where each one lands in the day. Then build every other block around it.
-
-   Criticals that land inside an existing commitment get their **own** block at that time, and the
-   anchor description points at it. Never `delete_event` an anchor instance, and never let an open day
-   end up with no `daily-focus` record.
+1. **Read the day's menu first** (`python3 automations/scripts/web_data.py --home | jq '.menu, .tomorrow_menu'`). Any task the
+   user already chose for that day gets a block; offer the top ranked rows for a free stretch.
 2. `create_event` per block on the **primary** calendar:
    - Title: `PFC - {emoji} {activity}` — the literal `PFC - ` prefix first, always.
    - `colorId: "5"` (banana) — the PFC visual signature.
@@ -221,7 +214,7 @@ python3 automations/scripts/trello_render.py
    offers to build the plan then. This is the real fix: a morning intention to run this skill goes
    invisible overnight, while a plan built the evening before already exists at wake-up.
 3. **The web UI's home page, Friday or Saturday after 6 PM** (optional, [`docs/install/web-ui.md`](../../../docs/install/web-ui.md)):
-   the 2+1 band shows a `Plan tomorrow as an open day` button that opens this skill in the chat drawer.
+   the Pick from these band shows a `Plan tomorrow as an open day` button that opens this skill in the chat drawer.
    The page cannot read the calendar, so it offers rather than detects.
 
 ## What this skill does NOT reuse

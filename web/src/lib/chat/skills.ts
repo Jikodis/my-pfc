@@ -58,7 +58,7 @@ const PREFILL: Record<string, string> = {
   'pfc-commit-and-push': 'commits and pushes the whole working tree',
   'pfc-trello-inbox': 'deletes Trello cards',
   'pfc-sync-trello': 'writes completions into the repo',
-  'pfc-review': 'runs every due rolling review and writes into the repo',
+  'pfc-review': 'applies review answers and writes into the repo',
   'pfc-yearly-checkin': 'runs many steps and rewrites values and area statements',
   'pfc-render-trello': 'can rebuild the whole board with its rebuild flag',
   'pfc-log-day': 'writes a day record',

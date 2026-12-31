@@ -69,7 +69,7 @@ GROUNDING = [
      "created": "2025-09-05", "retired_date": None, "notes": "n"},
 ]
 PROJECTS = [
-    {"id": "proj-20250801-001", "name": "Closet cleanup", "active": False, "status": "on-deck", "area": "household",
+    {"id": "proj-20250801-001", "name": "Closet cleanup", "active": False, "status": "parked", "area": "household",
      "total_parts": 3, "completed_parts": 0, "created": "2025-08-01"},
     {"id": "proj-20250802-001", "name": "Online course", "active": True, "status": "active", "area": "career",
      "total_parts": 40, "completed_parts": 10, "created": "2025-08-02"},
@@ -245,7 +245,7 @@ def test_complete_task_commits_and_reports(repo):
     assert task["status"] == "done" and task["completed"] == TODAY
     assert rows(repo, "6-tasks/_data/task_events.ndjson")[-1] == {
         "task_id": "task-20250901-001", "event": "completed", "timestamp": TODAY, "source": "web"}
-    assert rows(repo, "6-tasks/_data/daily-focus.ndjson")[0]["completed"] == ["task-20250901-001"]
+    assert rows(repo, "6-tasks/_data/daily-focus.ndjson")[0]["completed"] == []  # a tick is a task event, not a record edit
     assert status(repo) == ""
 
 
@@ -260,14 +260,14 @@ def test_drop_task_removes_the_task_and_logs_the_event(repo):
     last = rows(repo, "6-tasks/_data/task_events.ndjson")[-1]
     assert last["task_id"] == "task-20250901-002" and last["event"] == "deleted" and last["source"] == "web"
     changed = _git(repo, "show", "--name-only", "--format=", "HEAD").split()
-    # Never a 2+1 pick, so it is removed outright and the archive is untouched.
+    # No daily-focus record names it, so it is removed outright and the archive is untouched.
     assert changed == ["6-tasks/_data/task_events.ndjson", "6-tasks/_data/tasks.ndjson"]
     assert status(repo) == ""
 
 
-def test_drop_task_named_in_a_2_plus_1_moves_to_the_archive(repo):
-    # task-20250901-001 is a critical pick in the fixture's daily-focus record, and
-    # the validator requires every pick to resolve, so it is archived, not deleted.
+def test_drop_task_named_in_a_daily_focus_record_moves_to_the_archive(repo):
+    # task-20250901-001 is in the fixture's daily-focus record, and
+    # the validator requires every id there to resolve, so it is archived, not deleted.
     code, out = run(repo, "drop-task", "task-20250901-001")
     assert code == 0 and out["changed"] is True
     assert "task-20250901-001" not in [t["id"] for t in rows(repo, "6-tasks/_data/tasks.ndjson")]
@@ -283,6 +283,22 @@ def test_drop_task_keeps_the_other_lines_byte_for_byte(repo):
     run(repo, "drop-task", "task-20250901-002")
     after = (repo / "6-tasks/_data/tasks.ndjson").read_text().splitlines()
     assert after == [before[0], *before[2:]]
+
+
+def test_move_to_work_archives_every_named_work_task_or_none(repo):
+    path = repo / "6-tasks/_data/tasks.ndjson"
+    for n in ("101", "102"):
+        with path.open("a") as f:
+            f.write(json.dumps({"id": f"task-20250901-{n}", "status": "open", "description": f"Report {n}",
+                                "created": "2025-09-01", "work": True}) + "\n")
+    _git(repo, "commit", "-qam", "work tasks")
+    code, _ = run(repo, "move-to-work", "task-20250901-101", "task-20250901-001")
+    assert code == 2 and "task-20250901-101" in path.read_text()
+    code, out = run(repo, "move-to-work", "task-20250901-101", "task-20250901-102")
+    assert code == 0 and out["title"] == "2 tasks"
+    assert "task-20250901-10" not in path.read_text() and "task-20250901-001" in path.read_text()
+    moved = [json.loads(l) for l in (repo / "6-tasks/_data/tasks-archive.ndjson").read_text().splitlines()]
+    assert [(t["status"], t["moved_to_work"]) for t in moved if t.get("work")] == [("open", TODAY)] * 2
 
 
 def test_drop_task_refuses_a_done_task(repo):
@@ -311,7 +327,7 @@ def test_complete_task_keeps_untouched_lines_byte_for_byte(repo):
 def test_complete_task_email_linked(repo):
     code, out = run(repo, "complete-task", "task-20250901-002")
     assert code == 0 and out["email_linked"] is True
-    # Not a 2+1 pick, so the daily-focus file is not part of the commit.
+    # Completing a task never writes the daily-focus file.
     changed = _git(repo, "show", "--name-only", "--format=", "HEAD").split()
     assert changed == ["6-tasks/_data/task_events.ndjson", "6-tasks/_data/tasks.ndjson"]
 
@@ -579,7 +595,7 @@ def test_dry_run_changes_nothing(repo):
     code, out = run(repo, "--dry-run", "complete-task", "task-20250901-001")
     assert code == 0
     assert out["ok"] is True and out["dry_run"] is True and out["changed"] is True
-    assert out["files"] == ["6-tasks/_data/daily-focus.ndjson", "6-tasks/_data/task_events.ndjson",
+    assert out["files"] == ["6-tasks/_data/task_events.ndjson",
                             "6-tasks/_data/tasks.ndjson"]
     assert head(repo) == before and status(repo) == ""
 
@@ -1147,7 +1163,7 @@ def test_a_file_committed_between_plan_and_write_is_refused(repo, monkeypatch, c
     assert rows(repo, "6-tasks/_data/tasks.ndjson")[0]["status"] == "open"
 
 
-# ---------------------------------------------------------------- rate-day, set-picks, stamp-review
+# ---------------------------------------------------------------- rate-day, the task menu, stamp-review
 
 def test_rate_day_fills_an_unrated_row_in_place(repo):
     code, out = run(repo, "rate-day", YESTERDAY, "4", "3", "5")
@@ -1183,93 +1199,63 @@ def test_rate_day_refuses_a_rated_day_outside_the_window_and_bad_ratings(repo):
     assert head(repo) == before
 
 
-def test_set_picks_adds_a_day_and_keeps_the_project_slot(repo):
-    code, out = run(repo, "set-picks", TOMORROW, "task-20250901-001", "task-20250901-005", "bonus:task-20250901-002")
-    assert code == 0
-    assert rows(repo, "6-tasks/_data/daily-focus.ndjson")[-1] == {
-        "date": TOMORROW, "critical": ["task-20250901-001", "task-20250901-005"], "bonus": "task-20250901-002",
-        "completed": [], "bonus_completed": False}
-    assert _git(repo, "log", "-1", "--format=%s").strip() == f"focus: set {TOMORROW}"
-    code, out = run(repo, "set-picks", TODAY, "task-20250901-005")
-    assert code == 0
-    today = next(r for r in rows(repo, "6-tasks/_data/daily-focus.ndjson") if r["date"] == TODAY)
-    assert today["critical"] == ["task-20250901-005"] and today["bonus"] is None
+def _focus_row(repo, day):
+    return next(r for r in rows(repo, "6-tasks/_data/daily-focus.ndjson") if r["date"] == day)
 
 
-def test_set_picks_same_picks_is_a_no_op(repo):
+def test_choose_saves_the_menu_and_commits_with_the_task_title(repo):
+    code, out = run(repo, "choose", TOMORROW, "task-20250901-002")
+    assert code == 0 and out["changed"] is True, out
+    row = _focus_row(repo, TOMORROW)
+    assert row["chosen"] == ["task-20250901-002"] and row["skipped"] == [] and "critical" not in row
+    assert "task-20250901-002" in row["menu"] + row["back"]
+    assert _git(repo, "log", "-1", "--format=%s").strip() == "focus: choose Reply to the landlord's email"
     before = head(repo)
-    code, out = run(repo, "set-picks", TODAY, "task-20250901-001")
+    code, out = run(repo, "choose", TOMORROW, "task-20250901-002")
     assert code == 0 and out["changed"] is False and head(repo) == before
 
 
-@pytest.mark.parametrize("args,code,reason", [
-    (["task-20250901-004"], 2, "refused"),
-    (["task-20250901-001", "bonus:task-20250901-004"], 2, "refused"),
-    (["task-20250901-003"], 2, "not_found"),
-    (["task-20259999-999"], 2, "not_found"),
-    (["task-20250901-001", "task-20250901-002", "task-20250901-005"], 2, "refused"),
-    (["task-20250901-001", "task-20250901-001"], 2, "bad_request"),
-    ([], 2, "bad_request"),
+def test_unchoose_puts_it_back(repo):
+    assert run(repo, "choose", TODAY, "task-20250901-002")[0] == 0
+    code, out = run(repo, "unchoose", TODAY, "task-20250901-002")
+    assert code == 0 and out["changed"] is True and _focus_row(repo, TODAY)["chosen"] == []
+    assert _git(repo, "log", "-1", "--format=%s").strip() == "focus: unchoose Reply to the landlord's email"
+    code, out = run(repo, "unchoose", TODAY, "task-20250901-002")
+    assert code == 0 and out["changed"] is False
+
+
+@pytest.mark.parametrize("action", ["choose", "unchoose", "skip-suggestion"])
+@pytest.mark.parametrize("args,reason", [
+    ([YESTERDAY, "task-20250901-002"], "refused"),
+    ([TODAY, "task-20250901-003"], "not_found"),
+    ([TODAY, "task-20259999-999"], "not_found"),
+    ([TODAY], "bad_request"),
+    ([TODAY, "task-20250901-002", "task-20250901-001"], "bad_request"),
+    ([TODAY, "--dry-run"], "bad_request"),
+    (["2025-02-30", "task-20250901-002"], "bad_request"),
 ])
-def test_set_picks_refusals(repo, args, code, reason):
+def test_menu_writes_refuse(repo, action, args, reason):
     before = head(repo)
-    got, out = run(repo, "set-picks", TODAY, *args)
-    assert (got, out["reason"]) == (code, reason) and head(repo) == before
+    code, out = run(repo, action, *args)
+    assert (code, out["reason"]) == (2, reason) and head(repo) == before
 
 
-def test_set_picks_pull_with_one_done_pick(repo):
-    # The fixture's one pick for today is done; two more open tasks can be pulled in.
-    code, out = run(repo, "complete-task", "task-20250901-001")
-    assert code == 0
-    code, out = run(repo, "set-picks", TODAY, "task-20250901-001", "task-20250901-002", "task-20250901-005")
+def test_store_menu_saves_todays_menu_once(repo):
+    code, out = run(repo, "store-menu")
     assert code == 0 and out["changed"] is True, out
-    today = next(r for r in rows(repo, "6-tasks/_data/daily-focus.ndjson") if r["date"] == TODAY)
-    assert today["critical"] == ["task-20250901-001", "task-20250901-002", "task-20250901-005"]
-    assert today["completed"] == ["task-20250901-001"]
-
-
-def test_set_picks_with_two_done_and_one_new(repo):
-    assert run(repo, "set-picks", TODAY, "task-20250901-001", "task-20250901-005")[0] == 0
-    assert run(repo, "complete-task", "task-20250901-001")[0] == 0
-    assert run(repo, "complete-task", "task-20250901-005")[0] == 0
-    code, out = run(repo, "set-picks", TODAY, "task-20250901-001", "task-20250901-005", "task-20250901-002")
-    assert code == 0 and out["changed"] is True, out
-    today = next(r for r in rows(repo, "6-tasks/_data/daily-focus.ndjson") if r["date"] == TODAY)
-    assert today["critical"] == ["task-20250901-001", "task-20250901-005", "task-20250901-002"]
-    assert today["completed"] == ["task-20250901-001", "task-20250901-005"]
-
-
-def test_set_picks_refuses_a_done_task_that_is_not_done_on_that_day(repo):
-    # task-20250901-003 is done, but not in today's `completed`, so it is not a pick of today.
+    assert _focus_row(repo, TODAY)["menu"] and _git(repo, "log", "-1", "--format=%s").strip() == f"focus: menu {TODAY}"
     before = head(repo)
-    code, out = run(repo, "set-picks", TODAY, "task-20250901-001", "task-20250901-003")
-    assert (code, out["reason"]) == (2, "not_found") and head(repo) == before
+    code, out = run(repo, "store-menu")
+    assert code == 0 and out["changed"] is False and head(repo) == before
 
 
-def test_set_picks_refuses_a_third_undone_pick_after_a_done_one(repo):
-    assert run(repo, "set-picks", TODAY, "task-20250901-001", "task-20250901-005")[0] == 0
-    before = head(repo)
-    code, out = run(repo, "set-picks", TODAY, "task-20250901-001", "task-20250901-005", "task-20250901-002")
-    assert (code, out["reason"]) == (2, "refused") and "still open" in out["error"] and head(repo) == before
-
-
-def test_set_picks_refuses_a_deferred_task(repo):
-    tasks = rows(repo, "6-tasks/_data/tasks.ndjson")
-    for t in tasks:
-        if t["id"] == "task-20250901-005":
-            t["deferred"] = True
-    (repo / "6-tasks/_data/tasks.ndjson").write_text("".join(json.dumps(t) + "\n" for t in tasks))
-    _git(repo, "commit", "-qam", "defer one")
-    before = head(repo)
-    for args in (["task-20250901-005"], ["task-20250901-001", "bonus:task-20250901-005"]):
-        code, out = run(repo, "set-picks", TODAY, *args)
-        assert (code, out["reason"]) == (2, "refused") and "parked" in out["error"], args
-    assert head(repo) == before
-
-
-def test_set_picks_refuses_a_day_outside_today_and_tomorrow(repo):
-    code, out = run(repo, "set-picks", YESTERDAY, "task-20250901-001")
-    assert code == 2 and out["reason"] == "refused"
+def test_a_write_goes_through_the_lock_its_caller_holds(repo, monkeypatch):
+    lock_path = repo / "data" / ".web-write.lock"
+    with open(lock_path, "a") as held:
+        fcntl.flock(held, fcntl.LOCK_EX)
+        assert run(repo, "store-menu")[0] == 3
+        monkeypatch.setenv("PFC_WRITE_LOCK_HELD", str(lock_path.resolve()))
+        assert run(repo, "store-menu")[0] == 0
 
 
 def test_stamp_review_sets_last_done_to_today(repo):
@@ -1283,26 +1269,36 @@ def test_stamp_review_sets_last_done_to_today(repo):
     assert code == 2 and out["reason"] == "not_found"
 
 
-def test_drop_pick_takes_a_task_out_of_the_days_picks(repo):
-    code, out = run(repo, "drop-pick", TODAY, "task-20250901-001")
-    assert code == 0 and out["changed"] is True
-    today = next(r for r in rows(repo, "6-tasks/_data/daily-focus.ndjson") if r["date"] == TODAY)
-    assert "task-20250901-001" not in today["critical"] and today["dropped"] == ["task-20250901-001"]
-    assert _git(repo, "log", "-1", "--format=%s").strip().startswith("focus: drop pick ")
-    code, out = run(repo, "drop-pick", TODAY, "task-20250901-002")
-    assert (code, out["reason"]) == (2, "not_found")
-
-
-def test_review_seen_keeps_a_long_review_due_and_a_stamp_clears_it(repo):
+def test_review_seen_sets_the_round_and_a_sample_stamp_keeps_it(repo):
     code, out = run(repo, "review-seen", "stale-task-triage", "task-20250901-001", "task-20250901-002")
     assert code == 0 and out["changed"] is True
     row = rows(repo, "data/review-ledger.ndjson")[0]
     assert row["seen"] == ["task-20250901-001", "task-20250901-002"] and row["last_done"] != TODAY
-    code, out = run(repo, "review-seen", "stale-task-triage", "task-20250901-001")
-    assert code == 0 and out["changed"] is False
-    code, out = run(repo, "stamp-review", "stale-task-triage")
+    run(repo, "stamp-review", "stale-task-triage")
     row = rows(repo, "data/review-ledger.ndjson")[0]
-    assert code == 0 and row["last_done"] == TODAY and "seen" not in row
+    assert row["last_done"] == TODAY and len(row["seen"]) == 2
+    assert run(repo, "review-seen", "stale-task-triage")[0] == 0
+    assert "seen" not in rows(repo, "data/review-ledger.ndjson")[0]
+
+
+def test_an_agent_review_flags_fails_and_a_stamp_clears_both(repo):
+    rid = "stale-task-triage"
+    assert run(repo, "review-flag", rid, "Cut the inbox page?")[1]["changed"] is True
+    assert _git(repo, "log", "-1", "--format=%s").strip() == "review: flag Stale-task triage"
+    for bad in ("two\nlines", "it cost $40", " "):
+        assert run(repo, "review-flag", rid, bad)[1]["reason"] == "bad_request"
+    assert run(repo, "review-failed", rid)[1]["changed"] is True
+    assert run(repo, "review-failed", rid)[1]["changed"] is False
+    row = rows(repo, "data/review-ledger.ndjson")[0]
+    assert row["flag"] == "Cut the inbox page?" and row["failed_on"] == [TODAY] and row["last_done"] != TODAY
+    run(repo, "stamp-review", rid)
+    assert not {"flag", "failed_on"} & set(rows(repo, "data/review-ledger.ndjson")[0])
+
+
+def test_a_missed_window_is_recorded_once(repo):
+    assert run(repo, "review-missed", "stale-task-triage", TODAY)[1]["changed"] is True
+    assert run(repo, "review-missed", "stale-task-triage", TODAY)[1]["changed"] is False
+    assert run(repo, "review-missed", "stale-task-triage", "2999-01-01")[1]["reason"] == "bad_request"
 
 
 # ---------------------------------------------------------------- one-tap writes: skips, areas, rooms, anchors, projects
@@ -1318,27 +1314,11 @@ def test_skip_suggestion_adds_to_an_existing_day(repo):
     assert code == 0 and out["changed"] is False and head(repo) == before
 
 
-def test_skip_suggestion_for_tomorrow_creates_a_record(repo):
+def test_skip_suggestion_for_tomorrow_saves_that_menu(repo):
     code, out = run(repo, "skip-suggestion", TOMORROW, "task-20250901-002")
     assert code == 0
-    assert rows(repo, "6-tasks/_data/daily-focus.ndjson")[-1] == {
-        "date": TOMORROW, "critical": [], "bonus": None, "completed": [], "bonus_completed": False,
-        "skipped": ["task-20250901-002"]}
-
-
-@pytest.mark.parametrize("args,reason", [
-    ([YESTERDAY, "task-20250901-002"], "refused"),
-    ([TODAY, "task-20250901-003"], "not_found"),
-    ([TODAY, "task-20259999-999"], "not_found"),
-    ([TODAY], "bad_request"),
-    ([TODAY, "task-20250901-002", "task-20250901-001"], "bad_request"),
-    ([TODAY, "--dry-run"], "bad_request"),
-    (["2025-02-30", "task-20250901-002"], "bad_request"),
-])
-def test_skip_suggestion_refusals(repo, args, reason):
-    before = head(repo)
-    code, out = run(repo, "skip-suggestion", *args)
-    assert (code, out["reason"]) == (2, reason) and head(repo) == before
+    row = _focus_row(repo, TOMORROW)
+    assert row["skipped"] == ["task-20250901-002"] and row["chosen"] == [] and row["menu"]
 
 
 def test_set_area_appends_a_snapshot_copying_the_latest_row(repo):
@@ -1458,3 +1438,35 @@ def test_set_project_refusals(repo, args, reason):
     before = head(repo)
     code, out = run(repo, "set-project", *args)
     assert (code, out["reason"]) == (2, reason) and head(repo) == before
+
+
+# ---------------------------------------------------------------- slots and the project limit
+def _put_rows(repo, rel, rs):
+    (repo / rel).write_text("".join(json.dumps(r) + "\n" for r in rs))
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-qm", "fixture")
+
+
+def test_unpark_waits_for_the_slot_and_then_starts_a_turn_with_its_project(repo):
+    base = {"tier": "pursuit", "area": "recreation", "status": "red", "retired_date": None, "slot": "takes_turns"}
+    guitar = {"id": "focus-20250706-001", "title": "Guitar", "parked": False, **base}
+    draw = {"id": "focus-20250706-002", "title": "Drawing", "parked": True, "rests_until": "2025-12-01",
+            "projects": ["proj-20250801-001"], **base}
+    _put_rows(repo, "4-focus/_data/focus.ndjson", [guitar, draw])
+    before = head(repo)
+    code, out = run(repo, "park-focus", draw["id"], "off")
+    assert (code, out["reason"]) == (2, "refused") and head(repo) == before
+    assert "Takes turns slot is taken by Guitar" in out["error"]
+    run(repo, "park-focus", guitar["id"], "on")
+    code, out = run(repo, "park-focus", draw["id"], "off")
+    row = rows(repo, "4-focus/_data/focus.ndjson")[1]
+    assert code == 0 and row["parked"] is False and row["rests_until"] is None and row["turn_ends"] > row["slot_since"]
+    assert rows(repo, "5-projects/_data/projects.ndjson")[0]["status"] == "active"
+
+
+def test_a_fifth_active_project_is_refused(repo):
+    _put_rows(repo, "5-projects/_data/projects.ndjson", [
+        {"id": f"proj-20250801-00{i}", "name": f"P{i}", "active": i < 5, "status": "active" if i < 5 else "parked",
+         "area": "health"} for i in range(1, 6)])
+    code, out = run(repo, "set-project", "proj-20250801-005", "active")
+    assert (code, out["reason"]) == (2, "refused") and "Park one first" in out["error"]

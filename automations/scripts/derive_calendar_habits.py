@@ -15,6 +15,9 @@ there, never in this script:
       calendar:
         match: "^Yoga\\b"     # regex, case-insensitive, searched in the event title
         exclude: "MISSED"      # optional regex; a matching title is not a rep
+        calendars:             # optional: count by calendar instead of by title
+          - name: "Shared"     # the calendar's display name in the cache
+            exclude: "Chores"  # a timed event there counts unless its title matches
 
 A date gets ONE completed row when at least one matching event started on it
 (local date) and has already started by now. Two sessions back to back are one
@@ -60,22 +63,39 @@ def _tz():
     return ZoneInfo(os.environ.get("LOCAL_TZ", "America/Denver"))
 
 
+def _regex(pattern):
+    return re.compile(pattern, re.IGNORECASE) if pattern else None
+
+
 def compile_rule(cal):
-    """(match, exclude) compiled regexes from a habit's `calendar:` block."""
-    match = re.compile(cal["match"], re.IGNORECASE)
-    exclude = re.compile(cal["exclude"], re.IGNORECASE) if cal.get("exclude") else None
-    return match, exclude
+    """event -> True when it counts under a habit's `calendar:` block (title and calendar
+    only; whether it has started is derived_rows' job).
+
+    An event on a calendar listed in `calendars` counts when it is timed and its title
+    does not match that entry's `exclude`. Every other event counts when its title
+    matches `match` and not `exclude`."""
+    match, exclude = _regex(cal.get("match")), _regex(cal.get("exclude"))
+    by_calendar = {c["name"]: _regex(c.get("exclude")) for c in cal.get("calendars") or []}
+
+    def rule(ev):
+        title = ev.get("summary") or ""
+        calendar = (ev.get("organizer") or {}).get("displayName")
+        if calendar in by_calendar:
+            skip = by_calendar[calendar]
+            return bool((ev.get("start") or {}).get("dateTime")) and not (skip and skip.search(title))
+        return bool(match and match.search(title)) and not (exclude and exclude.search(title))
+    return rule
 
 
 def load_habits(schema):
-    """Active auto_derived habits with a calendar rule: [{id, cadence, match}]."""
+    """Active auto_derived habits with a calendar rule: [{id, cadence, rule}]."""
     out = []
     for cadence in ("daily", "monthly"):
         for h in (schema or {}).get(f"{cadence}_habits") or []:
             if not isinstance(h, dict) or h.get("active") is False:
                 continue
             if h.get("auto_derived") is True and isinstance(h.get("calendar"), dict):
-                out.append({"id": h["id"], "cadence": cadence, "match": compile_rule(h["calendar"])})
+                out.append({"id": h["id"], "cadence": cadence, "rule": compile_rule(h["calendar"])})
     return out
 
 
@@ -94,14 +114,10 @@ def _event_day(ev, now):
 
 
 def derived_rows(habit, events, now):
-    """One completed row per date with a matching event that has started."""
-    match, exclude = habit["match"]
+    """One completed row per date with a counting event that has started."""
     days = set()
     for ev in events:
-        if ev.get("status") == "cancelled":
-            continue
-        title = ev.get("summary") or ""
-        if not match.search(title) or (exclude and exclude.search(title)):
+        if ev.get("status") == "cancelled" or not habit["rule"](ev):
             continue
         when = _event_day(ev, now)
         if when and when[1]:

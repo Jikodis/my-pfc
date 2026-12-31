@@ -4,7 +4,7 @@ Visual documentation of how the productivity system works. Diagrams use Mermaid 
 
 ## System Flow — Values to Tasks
 
-The layers follow the VAVFPTH model (Values, Areas, Visions, Focus, Projects, Tasks, Habits). Links between layers are optional except Focus to Habits: every active focus names its vehicle habits.
+The layers follow the VAVFPTH model (Values, Areas, Visions, Focus, Projects, Tasks, Habits). Links between layers are optional except Focus to Habits: every active focus names its vehicles (habits, or a project).
 
 ```mermaid
 flowchart TD
@@ -19,7 +19,7 @@ flowchart TD
     F --> P[Projects]
     PB --> P
     P --> T[Tasks]
-    T --> DF[Daily Focus 2+1]
+    T --> DF[Daily task menu]
 ```
 
 ## Daily Flow — the evening spine
@@ -27,28 +27,32 @@ flowchart TD
 ```mermaid
 flowchart TD
     A[Evening Check-in] --> B[Rate + log today: energy, focus, mood, habits]
-    B --> C[Rolling reviews: surface up to 2 due items]
+    B --> C[The one review up now: at most 3 rows]
     C --> D[Trickle Current Focus into view]
-    D --> E[Pick tomorrow's 2+1 + annotate anchor slot]
+    D --> E[Look at tomorrow's task menu]
     E --> F[Commit and push]
 ```
 
-The optional web home page, the Trello board and the reMarkable pages run parts of the same loop with buttons, ticks or ink (rate the day, log habits, set the 2+1, answer the due review). They write the same files, so anything already done there is not asked again in the check-in.
+The optional web home page, the Trello board and the reMarkable pages run parts of the same loop with buttons, ticks or ink (rate the day, log habits, choose a task, answer the due review). They write the same files, so anything already done there is not asked again in the check-in.
 
 ## Rolling Reviews Flow
 
-The old weekly and monthly ritual reviews are folded into a rolling ledger (`data/review-ledger.ndjson`). The evening check-in drips ≤2 due items per night. `/pfc-review`, the web UI's `/review` page and the reMarkable `4 - Review` page each show one due review at a time as a short form, picked by `automations/scripts/review_forms.py`; say "next" in chat to clear a backlog.
+The old weekly and monthly ritual reviews are folded into a rolling ledger (`data/review-ledger.ndjson`). Every surface shows the same one review as a form of at most 3 rows, picked by `automations/scripts/review_forms.py`.
 
 ```mermaid
 flowchart TD
-    A[Ledger: review items, each with cadence + last_done] --> B{Any item due AND has something to act on?}
-    B -->|No| C[No review now: re-check later]
-    B -->|Yes| D[Pick one: never done first, then most overdue]
-    D --> E[Show it as a form: chat, /review page, or reMarkable page]
-    E --> G{What does the user do?}
-    G -->|Answers| H[Apply the answers, stamp last_done = today, offer the next]
-    G -->|Skip this review| J[Stamp last_done = today, no other writes]
-    G -->|Walks away| I[Not stamped: it stays due]
+    A[Ledger: reviews, each with cadence, mode and last_done] --> B{Is a big review's window open?}
+    B -->|Yes| C[Its next unanswered part]
+    B -->|No| F{Did an agent run leave a flag?}
+    F -->|Yes| G[The flag, as one row]
+    F -->|No| D[A due one: never done first, then the tiers take turns]
+    C --> E[Show at most 3 rows: chat, web, or reMarkable]
+    G --> E
+    D --> E
+    E --> H{What does the user do?}
+    H -->|Answers| I[Apply the answers, stamp it]
+    H -->|Skip| J[Stamp it, no other writes]
+    H -->|Walks away| K[Not stamped: it is up again next time]
 ```
 
 ## Hypothesis Testing Flow

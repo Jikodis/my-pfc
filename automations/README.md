@@ -75,9 +75,9 @@ Serves the web UI in `web/` at `http://127.0.0.1:4323`, starting at login and re
 | `area_items.py` | Area item lights, the weighted area rollup, and the plate (committed vs free weekly hours) from `2-areas/_data/area-items.ndjson` + `area-checkins.ndjson`. Prints JSON; `--today YYYY-MM-DD` |
 | `ndjson_file.py` | Rewrite an NDJSON file so only changed lines change; atomic replace that refuses when the file changed underneath |
 | `web_data.py` | The web UI's reader: `--home` prints the home page data as JSON (`home_data.build_home`); `--review [--id ID]` prints the one due review as a form, or `null`. Also the habit rows and habit titles the page shows |
-| `home_data.py` | Every rule behind a number on the web home page: the 2+1 and its suggestions, what needs you, the why-chain, areas, focuses, projects, the pulse, trends, the week |
+| `home_data.py` | Every rule behind a number on the web home page: the task menu, what needs you, the why-chain, areas, focuses, projects, the pulse, trends, the week |
 | `web_write.py` | The one program that writes the repo for the web UI: one action per button, under the lock `data/.web-write.lock`; pulls, writes only the changed lines, commits only those paths, pushes. `--dry-run` changes nothing |
-| `pfc_writes.py` | The record changes the web writer and the Trello sync share: complete or drop a task, log a habit, rate a day, set picks, park a focus, stamp a review |
+| `pfc_writes.py` | The record changes the web writer and the Trello sync share: complete or drop a task, log a habit, rate a day, save the menu, choose or hide a task, park a focus, stamp a review |
 | `repo_sync.py` | Level the branch with its upstream before a write or push: rebase on a clean tree, fast-forward with uncommitted edits, never a stash |
 | `review_forms.py` | The one due rolling review as a fill-in form (web `/review` page and `/pfc-review`); `--finish ID --shown IDS` stamps it or records the rows done |
 | `project_gauges.py` | Project velocity (pace, finish date, days late, light) and days idle: one home for the rules `/pfc-revive` and the web UI both read |

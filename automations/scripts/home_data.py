@@ -19,6 +19,9 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPT_DIR))
 
 import qqrt  # noqa: E402
+import task_menu  # noqa: E402
+import task_rank  # noqa: E402
+import focus_slots  # noqa: E402
 from focus_status import status_rows  # noqa: E402
 
 REPO = SCRIPT_DIR.parents[1]
@@ -35,37 +38,7 @@ SYNC_DONE = re.compile(r"^(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}:\d{2}) DONE ok=(\d+) 
 MAX_NEEDS_YOU = 2
 DEADLINE_WINDOW_DAYS = 2
 EMAIL_PRIORITIES = ("AA", "AB", "BA")
-SUGGESTED_COUNT = 3
 HANDOFF_COUNT = 3
-LETTER = {"high": "A", "medium": "B", "low": "C"}
-
-# Owning skill or action per rolling-review id in data/review-ledger.ndjson. The same
-# map is the owning-skill table in `.agents/skills/pfc-review/SKILL.md`; change both
-# together. The page shows this text, and the page uses no em or en dashes.
-REVIEW_SKILLS = {
-    'stale-task-triage': '`/pfc-revive`: walk the slipped watchlist',
-    'tasks-missing-area': 'assign an area to the flagged open tasks (edit `tasks.ndjson` / `/pfc-add-task` shape)',
-    'focus-accuracy': '`/pfc-focus`: eyeball traffic-lights + landings',
-    'vision-relevance': 'open one file in `3-visions/` and sanity-check it still fits',
-    'habit-rate': 'show trailing-7 completion per habit (from `7-habits/_data/habits-daily.ndjson`)',
-    'values-alignment': 'add `values` to the flagged active project(s) in `projects.ndjson`',
-    'day-trend-peek': 'quick eyeball of the last 7 day ratings (light `/pfc-analyze-trends`)',
-    'hypotheses-review': 'review active hypotheses in `data/hypotheses.ndjson`: update `last_reviewed`; graduate to a finding if the bar is met (n>=30, \\|r\\|>=0.3, p<0.01, or a clear lived-experience pattern). **Never auto-archive**: surface it, the user decides',
-    'life-wheel': "the area check-in: each area's item questions, one area at a time (`/pfc-review` § life-wheel; answers append to `2-areas/_data/area-checkins.ndjson`)",
-    'household-status': 'rate each house area (`2-areas/_data/household-status.ndjson`); a task for anything red',
-    'project-progress': '`/pfc-summarize-project` per active project',
-    'vision-activation': '`/pfc-focus`: lean-in / let-rest per vision',
-    'monthly-habits': 'show monthly-habit completion (`7-habits/_data/habits-monthly.ndjson`)',
-    'insights-review': '`/pfc-insights`: triage active insights',
-    'findings-alignment': 'cross-check active findings (`data/findings.ndjson`) against values, projects, and habits; supersede anything life has moved past',
-    'trend-analysis': '`/pfc-analyze-trends`: full statistical pass',
-    'revive-outcomes': '`/pfc-revive`: review outcomes of revived items 30+ days old',
-    'usage-audit': '`/pfc-usage-audit`: the system health report: feature scorecard (use it, change cadence, change feature), then data freshness and logging gaps',
-    'focus-repick': '`/pfc-focus`: quarterly re-pick',
-    'vision-brainstorm': '`/pfc-vision-brainstorm`',
-    'strengths-refresh': 'quarterly strengths refresh (`0-me/profile.md`)',
-}
-
 
 def _ndjson(rel):
     p = REPO / rel
@@ -152,26 +125,13 @@ def _body(today):
 
 
 def _welcome_back(today):
-    """True when the last rating AND the last daily-focus pick are both older than yesterday."""
+    """True when the last rating AND the last day a task was chosen are both older than yesterday."""
     yesterday = (date.fromisoformat(today) - timedelta(days=1)).isoformat()
     rated = [r["date"] for r in _ndjson("data/day-tracking.ndjson") if r.get("rating") is not None]
-    # A record with no critical picks (a skip-only record) is not a pick day.
-    picked = [r["date"] for r in _ndjson("6-tasks/_data/daily-focus.ndjson") if r.get("critical")]
+    # A menu nobody chose from is not a sign of use; `critical` is the older records' shape.
+    picked = [r["date"] for r in _ndjson("6-tasks/_data/daily-focus.ndjson")
+              if r.get("chosen") or (r.get("critical") and r.get("source") != "auto")]
     return max(rated, default="") < yesterday and max(picked, default="") < yesterday
-
-
-def _letter(v):
-    v = (v or "").lower()
-    return LETTER.get(v, v.upper() or "C")
-
-
-def _code(task):
-    """Ranking code: the stored priority when present, else impact letter + urgency letter."""
-    return task.get("priority") or _letter(task.get("impact")) + _letter(task.get("urgency"))
-
-
-def _rank(task):
-    return (_code(task), task.get("deadline") or "9999-99-99", task.get("created") or "")
 
 
 def _is_blocked(task, open_ids):
@@ -214,9 +174,9 @@ def _row(task, ctx):
 
 
 def _needs_you(open_tasks, focus, today):
-    """At most MAX_NEEDS_YOU rows: deadlines in the window (deferred tasks left out),
-    then high-priority email tasks, then red focuses. A deadline row carries its ISO
-    `date` for the page to format; other rows carry `date: None`."""
+    """Deadlines in the window (deferred tasks left out), then high-priority email tasks,
+    then red focuses. _tag_menu caps the list. A deadline row carries its ISO `date` for
+    the page to format; other rows carry `date: None`."""
     limit = (date.fromisoformat(today) + timedelta(days=DEADLINE_WINDOW_DAYS)).isoformat()
     due = sorted((t for t in open_tasks
                   if not t.get("deferred") and t.get("deadline") and t["deadline"] <= limit),
@@ -231,68 +191,102 @@ def _needs_you(open_tasks, focus, today):
     out += [{"kind": "focus", "id": f["focus_id"], "title": f["title"],
              "why": f"red for {f['weeks_red']} weeks" if f.get("weeks_red") else "red", "date": None}
             for f in focus if f["status"] == "red"]
-    return out[:MAX_NEEDS_YOU]
+    return out
 
 
-def _tag_picks(home, open_tasks, today):
-    """A task can be one of today's picks and a needs_you row at once. Tag each needs_you
-    row with `in_picks` ('critical', 'bonus' or None) and give each of today's picks a
-    `flag`: that row's {why, date} when it has one, else None. The page leaves the row
-    out and shows the flag on the pick, so one task has one Done. needs_you itself is
-    unchanged for every surface."""
-    picks = home["picks"]
-    which = {}
-    if picks:
-        which = {tid: "critical" for tid in picks["critical_ids"]}
-        if picks["bonus_id"]:
-            which[picks["bonus_id"]] = "bonus"
+def _tag_menu(home):
+    """A task due soon can be on today's menu and in needs_you. Tag each needs_you row
+    with `on_menu`, and give each menu row a `flag`: the {why, date} of its needs_you row
+    when that has a date, else None. Surfaces leave tagged rows out of What needs you and
+    show the flag on the menu row, so one task has one Done. Only untagged rows count
+    toward MAX_NEEDS_YOU."""
+    rows = [*home["menu"]["on_it"], *home["menu"]["ranked"], *home["menu"]["back"]]
+    ids = {r["id"] for r in rows}
+    kept, room, dated = [], MAX_NEEDS_YOU, {}
     for n in home["needs_you"]:
-        n["in_picks"] = which.get(n["id"]) if n["kind"] != "focus" else None
-    if not picks:
-        return
-    hidden = {n["id"]: n for n in home["needs_you"] if n["in_picks"]}
-    for p in picks["critical"] + ([picks["bonus"]] if picks["bonus"] else []):
-        n = hidden.get(p["id"])
-        p["flag"] = {"why": n["why"], "date": n["date"]} if n and n.get("date") else None
-
-
-def _due_review(today):
-    """Never done first, then most overdue."""
-    due = _due_reviews(today)
-    if not due:
-        return None
-    due.sort(key=lambda x: (x[0] is not None, -(x[0] or 0)))
-    r = due[0][1]
-    return {"id": r["id"], "label": r["label"], "skill": REVIEW_SKILLS.get(r["id"])}
-
-
-def _due_reviews(today):
-    """Every rolling review that is due today: [(days overdue or None if never done, row)]."""
-    due = []
-    for r in _ndjson("data/review-ledger.ndjson"):
-        if not r.get("last_done"):
-            due.append((None, r))
+        n["on_menu"] = n["kind"] != "focus" and n["id"] in ids
+        if n["on_menu"]:
+            if n.get("date"):
+                dated[n["id"]] = {"why": n["why"], "date": n["date"]}
+        elif room:
+            room -= 1
+        else:
             continue
-        overdue = (date.fromisoformat(today) - date.fromisoformat(r["last_done"])).days - r["cadence_days"]
-        if overdue >= 0:
-            due.append((overdue, r))
-    return due
+        kept.append(n)
+    home["needs_you"] = kept
+    for r in rows:
+        r["flag"] = dated.get(r["id"])
 
 
-def _picks(pick_date, tasks_by_id, ctx):
-    """The day's picks, each with `done` from the daily-focus record itself."""
-    rec = next((r for r in _ndjson("6-tasks/_data/daily-focus.ndjson") if r.get("date") == pick_date), None)
-    if not rec or not rec.get("critical"):  # no record, or one that only lists skips: no picks set
-        return None
-    completed = set(rec.get("completed") or [])
-    def item(tid, done):
-        t = tasks_by_id.get(tid)
-        return {**_row(t, ctx), "done": done} if t and t.get("agent_doable") != "yes" else None
-    critical = [item(tid, tid in completed) for tid in rec.get("critical") or []]
-    return {"critical": [i for i in critical if i],
-            "bonus": item(rec["bonus"], rec.get("bonus_completed") is True) if rec.get("bonus") else None,
-            # The record's ids as stored, so a page adding picks sends every one back.
-            "critical_ids": list(rec.get("critical") or []), "bonus_id": rec.get("bonus") or None}
+def project_home(task, projects):
+    """The project a task is listed under, or None when it belongs on the task list.
+
+    One rule for every surface. A long course can add ninety tasks to a project and bury
+    the errands, so a task in an open project (active or parked) is listed under that
+    project and kept off the task list and the menu; the project's next task reaches the
+    day through the Next project steps card. A task in no project, or in one that is
+    finished or missing, stays on the task list so it is never lost. `projects` maps id
+    to row."""
+    project = projects.get(task.get("project"))
+    return project if project and project.get("status") not in ("done", "dropped") else None
+
+
+def is_work_task(task, projects):
+    """An open task for the day job (`work: true`) that no open project lists. These are
+    only on the web Work tab, to be copied into the system the job uses."""
+    return task.get("status") == "open" and task.get("work") is True and not project_home(task, projects)
+
+
+def project_steps(active):
+    """The Next project steps card: the next task of each active project, in the Projects
+    band's order. A project with no task ready is left out."""
+    return [{**p["next_task"], "project_id": p["id"], "project": p["name"], "critical": p["critical"]}
+            for p in active if p.get("next_task")]
+
+
+def menu_candidates(day, tasks=None):
+    """The tasks the menu for `day` can offer, best first (task_rank.rank): open, not
+    deferred, not blocked, not one an agent can finish, not a work task, and in no open
+    project (project_home). Which of them rest is task_menu.build_menu's rule, not this one's. `tasks` are the records a writer has open;
+    without them the task file is read."""
+    if tasks is None:
+        tasks = _ndjson("6-tasks/_data/tasks.ndjson")
+    open_tasks = [t for t in tasks if t.get("status") == "open"]
+    open_ids = {t["id"] for t in open_tasks}
+    projects = {p["id"]: p for p in _ndjson("5-projects/_data/projects.ndjson")}
+    return task_rank.rank([t for t in open_tasks if not t.get("deferred") and not _is_blocked(t, open_ids)
+                           and t.get("agent_doable") != "yes" and t.get("work") is not True
+                           and not project_home(t, projects)], day)
+
+
+def _saved_or_built(day, records, candidates):
+    saved = task_menu.stored_menu(records, day)
+    return (saved, True) if saved is not None else (task_menu.build_menu(candidates, records, day), False)
+
+
+def day_menu(day, records, tasks=None):
+    """({menu, back}, stored) for `day`: the saved rows, or freshly built ones. Readers and
+    writers both call this, so saving a menu never changes what it shows."""
+    return _saved_or_built(day, records, menu_candidates(day, tasks))
+
+
+def _home_menu(day, records, open_by_id, ctx):
+    """The menu for `day` as page rows. A row whose task closed or stopped being eligible
+    is left out."""
+    candidates = menu_candidates(day)
+    menu, stored = _saved_or_built(day, records, candidates)
+    seen = task_menu.view(menu, records, day, set(open_by_id), {t["id"] for t in candidates})
+
+    def row(task_id, **more):
+        return {**_row(open_by_id[task_id], ctx), "flag": None, **more}
+
+    return {
+        "date": day,
+        "stored": stored,
+        "on_it": [row(r["id"], from_yesterday=r["from_yesterday"]) for r in seen["on_it"]],
+        "ranked": [row(t, quick=open_by_id[t].get("size") in task_menu.QUICK_SIZES) for t in seen["ranked"]],
+        "back": [row(r["id"], label=task_menu.back_label(r["last_shown"], day)) for r in seen["back"]],
+    }
 
 
 def _live(focus_row):
@@ -327,15 +321,55 @@ def _focus_of_day(focus, focus_links, visions, today):
             "vision": vision["title"] if vision else None, "value": vision.get("value") if vision else None}
 
 
-HABIT_KEYS = ("id", "title", "description", "auto_derived", "cadence", "logged_today", "logged_yesterday")
+HABIT_KEYS = ("id", "title", "description", "auto_derived", "cadence", "state_today",
+              "logged_today", "logged_yesterday")
 STALE_AREA_DAYS = 31
-REPICK_PURSUITS = 6
 REPICK_RED_WEEKS = 4  # 28 days
 PROJECT_CLOSED = ("done", "dropped", "parked")
 
 
+def answer_age(set_on, today):
+    """How old an answer is, in words: `set today`, `set 5 days ago`, `set 6 weeks ago`."""
+    days = (date.fromisoformat(today) - date.fromisoformat(set_on)).days
+    if days <= 0:
+        return "set today"
+    if days == 1:
+        return "set yesterday"
+    if days < 14:
+        return f"set {days} days ago"
+    if days < 61:
+        return f"set {days // 7} weeks ago"
+    return f"set {days // 30} months ago"
+
+
+def hand_habit_of_day(today, checkins, schema):
+    """The one hand-rated habit shown today (rotate), with the light you set for it:
+    {id, title, light, set_on, age}, or None when no habit is hand-rated.
+
+    The light is only ever your newest answer for the habit's area item. No answer means
+    no light, and an old answer keeps its colour and shows its age."""
+    import area_items
+    import habit_kinds
+
+    h = rotate(habit_kinds.hand_habits(schema), today)
+    if not h:
+        return None
+    answer = area_items.latest_answers(checkins).get(h.get("item")) or {}
+    light = area_items.ANSWER_LIGHT.get(answer.get("answer"))
+    set_on = answer.get("date") if light else None
+    return {"id": h["id"], "title": h.get("short") or h.get("description") or h["id"],
+            "light": light, "set_on": set_on, "age": answer_age(set_on, today) if set_on else None}
+
+
+def _hand_habit(today):
+    import yaml
+    schema = yaml.safe_load((REPO / "config/habit_schema.yaml").read_text()) or {}
+    return hand_habit_of_day(today, _ndjson("2-areas/_data/area-checkins.ndjson"), schema)
+
+
 def _habits(today):
-    """Every active daily and monthly habit, in habit_rows order."""
+    """Every active measured daily and monthly habit, in habit_rows order. A hand-rated
+    habit has no row here; its one line is `hand_habit`."""
     import yaml
     from web_data import habit_rows
 
@@ -436,9 +470,9 @@ def _focuses(focus):
 
 
 def _repick_nudge(focus):
-    """Six live pursuits and any of them red for four weeks or more."""
+    """Every limited slot is full and a live pursuit has been red for four weeks or more."""
     live = [f for f in focus if f.get("tier") == "pursuit" and not f.get("parked")]
-    if len(live) < REPICK_PURSUITS:
+    if not focus_slots.all_full(live):
         return False
     return any(f["status"] == "red" and f["weeks_red"] >= REPICK_RED_WEEKS for f in live)
 
@@ -447,8 +481,14 @@ def _active_projects(projects):
     return [p for p in projects if p.get("active") is True and p.get("status") not in PROJECT_CLOSED]
 
 
+def _critical_first(projects):
+    """Critical projects first (`critical: true`, at most two, scripts/validate.sh), else registry order."""
+    return sorted(projects, key=lambda p: p.get("critical") is not True)
+
+
 def _projects(projects, ready, tasks=(), events=(), today=None):
-    """Active projects (flag set, not done, dropped or parked) and the rest (not done or dropped), on-deck first, parked last.
+    """Active projects (flag set, not done, dropped or parked), critical first, and the parked
+    ones (`other`). Any open project that is not active counts as parked.
 
     Active rows also carry the project gauges from project_gauges.py (the one home of
     both rules): `pace` (parts a week, one decimal), `est_finish`, `days_late` and the
@@ -460,7 +500,8 @@ def _projects(projects, ready, tasks=(), events=(), today=None):
         total = p.get("total_parts") or 0
         task = next((t for t in ready if t.get("project") == p["id"]), None)
         return {"id": p["id"], "name": p.get("name") or p["id"], "area": p.get("area"),
-                "status": p.get("status") or ("active" if p.get("active") else "on-deck"),
+                "status": "active" if p.get("active") is True and p.get("status") not in PROJECT_CLOSED else "parked",
+                "critical": p.get("critical") is True,
                 "pct": round(100 * (p.get("completed_parts") or 0) / total) if total else 0,
                 "next_task": {"id": task["id"], "title": task["description"]} if task else None}
 
@@ -475,13 +516,12 @@ def _projects(projects, ready, tasks=(), events=(), today=None):
         out.update({"pace": round(v["parts_per_week"], 1) if v["parts_per_week"] is not None else None,
                     "est_finish": v["estimated_completion"], "days_late": v["days_late"], "light": v["light"],
                     "days_idle": idle, "stalled": stalled,
-                    # Stalled for CHRONIC_DAYS more: idle 28 days or more.
-                    "chronic": stalled and idle >= STALLED_PROJECT_DAYS + CHRONIC_DAYS})
+                    # Stalled for CHRONIC_DAYS more: idle 28 days or more. A critical one never folds away.
+                    "chronic": not out["critical"] and stalled and idle >= STALLED_PROJECT_DAYS + CHRONIC_DAYS})
         return out
 
-    active = _active_projects(projects)
+    active = _critical_first(_active_projects(projects))
     rest = [p for p in projects if p not in active and p.get("status") not in ("done", "dropped")]
-    rest.sort(key=lambda p: 1 if p.get("status") == "parked" else 0)
     rows = [gauged(p) for p in active]
     if today is not None:
         _mark_chronic(rows, lambda p: p["days_idle"])
@@ -578,8 +618,8 @@ RATING_TRENDS = [("rating", "Day rating"), ("energy", "Energy"), ("mood", "Mood"
 
 def _trends(today):
     """How the last 30 days turned out, red first: the day rating, energy, mood and
-    focus averages, and picks done. Sleep is an input, so it lives in Body first
-    (`_pulse`, `_body`), not here."""
+    focus averages, and the days something on the task menu got done. Sleep is an input,
+    so it lives in Body first (`_pulse`, `_body`), not here."""
     days = _window(today)
     rows = [r for r in _ndjson("data/day-tracking.ndjson") if r.get("date") in days]
     out = []
@@ -593,12 +633,13 @@ def _trends(today):
             light, why = "red", "no rated days in 30"
         out.append({"name": name, "light": light, "why": why})
 
-    recs = [r for r in _ndjson("6-tasks/_data/daily-focus.ndjson") if r.get("date") in days]
-    total = sum(len(r.get("critical") or []) for r in recs)
-    done = sum(len(set(r.get("critical") or []) & set(r.get("completed") or [])) for r in recs)
-    pct = 100 * done / total if total else 0
-    out.append({"name": "Picks done", "light": "green" if pct >= 70 else "yellow" if pct >= 40 else "red",
-                "why": f"{done} of {total} critical picks done"})
+    completed = {(e.get("task_id"), (e.get("timestamp") or "")[:10])
+                 for e in _ndjson("6-tasks/_data/task_events.ndjson") if e.get("event") == "completed"}
+    done, total = task_menu.menu_done_days(_ndjson("6-tasks/_data/daily-focus.ndjson"), completed, days)
+    if total:
+        pct = 100 * done / total
+        out.append({"name": "Done from the menu", "light": "green" if pct >= 70 else "yellow" if pct >= 40 else "red",
+                    "why": f"{done} of {total} menu days"})
 
     out.sort(key=lambda t: TREND_LIGHT_ORDER[t["light"]])
     return out
@@ -616,18 +657,47 @@ def _week(today):
     return week_days(events, today)
 
 
+def week_fetched_at():
+    """When data/calendar-cache.json was written, as local time without an offset, or None.
+    The Week band shows it, so a week that has fallen behind the calendar is visible."""
+    try:
+        stamp = json.loads((REPO / "data/calendar-cache.json").read_text()).get("fetched_at")
+        return datetime.fromisoformat(str(stamp)[:19]).isoformat()
+    except (OSError, ValueError, AttributeError):
+        return None
+
+
+def health_changed_at():
+    """When the Fitbit data last changed: the time of the newest health-fetch commit, as
+    local time without an offset, or None. A fetch that finds nothing new makes no commit."""
+    import subprocess
+    from zoneinfo import ZoneInfo
+    try:
+        out = subprocess.run(["git", "log", "-1", "--format=%cI", "--grep=auto-fetch health", "--",
+                              "data/day-tracking.ndjson"], cwd=REPO, capture_output=True, text=True, timeout=10)
+        local = datetime.fromisoformat(out.stdout.strip()).astimezone(
+            ZoneInfo(os.environ.get("LOCAL_TZ") or "America/Denver"))
+        return local.replace(tzinfo=None, microsecond=0).isoformat()
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+
+
 def week_days(events, today):
     """The next 7 days of `events` (Google Calendar event dicts), filtered like the TRMNL
     week screen: [{date, events: [{start, title}]}], all-day events first in a day.
-    Multi-day all-day events appear on every day they cover (their end date is exclusive).
+    Multi-day all-day events appear on every day they cover (their end date is exclusive),
+    with the `first` and `last` day they cover, so a surface can show one once. An event
+    on two calendars comes back twice with one id and is listed once.
     The web Week band reads the cache through _week."""
     import trello_render
     filters = trello_render.load_calendar_filters()
     first = date.fromisoformat(today)
     days = {(first + timedelta(days=i)).isoformat(): [] for i in range(7)}
+    seen = set()
     for ev in events:
-        if trello_render.calendar_event_excluded(ev, filters):
+        if trello_render.calendar_event_excluded(ev, filters) or (ev.get("id") and ev["id"] in seen):
             continue
+        seen.add(ev.get("id"))
         start = ev.get("start") or {}
         title = ev.get("summary") or ""
         if start.get("dateTime"):
@@ -640,27 +710,11 @@ def week_days(events, today):
             for i in range(max((last - begin).days, 0) + 1):
                 d = (begin + timedelta(days=i)).isoformat()
                 if d in days:
-                    days[d].append({"start": None, "title": title})
+                    days[d].append({"start": None, "title": title,
+                                    "first": begin.isoformat(), "last": last.isoformat()})
     for evs in days.values():
         evs.sort(key=lambda e: (e["start"] is not None, e["start"] or ""))
     return [{"date": d, "events": evs} for d, evs in days.items()]
-
-
-def _focus_record(day):
-    return next((r for r in _ndjson("6-tasks/_data/daily-focus.ndjson") if r.get("date") == day), {})
-
-
-def _not_offered(day):
-    """Ids the day's record already holds: its skips, its picks and its bonus."""
-    rec = _focus_record(day)
-    return {*(rec.get("skipped") or []), *(rec.get("critical") or []), *([rec["bonus"]] if rec.get("bonus") else [])}
-
-
-def _all_picks_done(day):
-    """At least one critical pick on that day, and every one of them completed."""
-    rec = _focus_record(day)
-    critical = rec.get("critical") or []
-    return bool(critical) and set(critical) <= set(rec.get("completed") or [])
 
 
 def _tour_look(areas, focus, active_projects, tasks, today):
@@ -683,26 +737,6 @@ def _tour_look(areas, focus, active_projects, tasks, today):
             return {"kind": "stalled_project", "title": p.get("name") or p["id"], "detail": f"{idle} days idle",
                     "date": None}
     return None
-
-
-def auto_picks(home, record):
-    """The 2+1 the system sets for today when the user has set none (trello_writeback's
-    auto-pick): the home page's suggestions (`suggested`) taken the way the suggestions
-    card takes taps, the first two critical and a third the bonus.
-
-    Returns (critical, bonus), or None: in the evening (the suggestions card sets tomorrow
-    then), when today's record already holds a pick or a bonus (the user's picks are never
-    overwritten), when a pick was dropped today on Trello, once the system has picked
-    the day (`source: "auto"`), or with nothing to suggest. `record` is today's
-    daily-focus record or None; a record holding only skips still gets picks."""
-    record = record or {}
-    if home["evening"] or record.get("critical") or record.get("bonus") or record.get("dropped") \
-            or record.get("source") == "auto":
-        return None
-    ids = [t["id"] for t in home["suggested"]]
-    if not ids:
-        return None
-    return ids[:2], (ids[2] if len(ids) > 2 else None)
 
 
 def daily_sync(env, now):
@@ -747,23 +781,22 @@ def build_home(env, now):
     open_ids = {t["id"] for t in open_tasks}
     projects = {p["id"]: p for p in _ndjson("5-projects/_data/projects.ndjson")}
     focus_links = {f["id"]: f for f in _ndjson("4-focus/_data/focus.ndjson")}
+    # Parked and resting focuses are off every list: a wall of paused things reads as things
+    # not done. They stay in one folded line on the web page and in the quarterly re-pick.
+    parked_focuses = [{"id": f["focus_id"], "title": f["title"],
+                       "label": focus_slots.rest_label(focus_links.get(f["focus_id"], {}))} for f in focus if f.get("parked")]
+    focus = [{**f, "slot": focus_links.get(f["focus_id"], {}).get("slot")} for f in focus if not f.get("parked")]
     focus_rows = [{**focus_links.get(f["focus_id"], {}), "title": f["title"]} for f in focus]
     ctx = (projects, focus_rows, visions)
-    by_id = {t["id"]: t for t in tasks + _ndjson("6-tasks/_data/tasks-archive.ndjson")}
-    # Deferred tasks are parked out of every pick pool (config/task_schema.yaml `deferred`).
-    ready = sorted((t for t in open_tasks if not t.get("deferred") and not _is_blocked(t, open_ids)), key=_rank)
+    open_by_id = {t["id"]: t for t in open_tasks}
+    # Deferred tasks are parked out of every pool (config/task_schema.yaml `deferred`).
+    ready = task_rank.rank([t for t in open_tasks if not t.get("deferred") and not _is_blocked(t, open_ids)], today)
     evening = now.hour >= EVENING_HOUR
     tomorrow = (now.date() + timedelta(days=1)).isoformat()
-    # The day the suggestions card sets: tomorrow from EVENING_HOUR on, else today.
-    pick_date = tomorrow if evening else today
-    needs_you = _needs_you(open_tasks, focus, today)
-
-    def suggest(day, count):
-        """Ready tasks an agent cannot finish, minus the ids that day's record already
-        holds (`skipped`, the picks and the bonus)."""
-        held = _not_offered(day)
-        return [_row(t, ctx) for t in ready
-                if t.get("agent_doable") != "yes" and t["id"] not in held][:count]
+    # Work tasks are on the Work tab only.
+    personal = [t for t in open_tasks if not is_work_task(t, projects)]
+    needs_you = _needs_you(personal, focus, today)
+    records = _ndjson("6-tasks/_data/daily-focus.ndjson")
 
     areas, plate = _areas(today)
     body = _body(today)
@@ -783,7 +816,10 @@ def build_home(env, now):
         "focus_of_day": _focus_of_day(focus, focus_links, visions, today),
         "body": body,
         "focuses": _focuses(focus),
+        "parked_focuses": parked_focuses,
         "repick_nudge": _repick_nudge(focus),
+        # Sundays only: ten minutes of the focus whose turn is next, so the skill does not fade.
+        "keep_alive": focus_slots.keep_alive(list(focus_links.values()), today),
         "questions": questions,
         "question_of_day": rotate(questions, today),
         "areas": areas,
@@ -793,21 +829,14 @@ def build_home(env, now):
         "household": None if household_parked() else _lights("2-areas/_data/household-status.ndjson", today),
         "projects": _projects(list(projects.values()), ready, tasks, _ndjson("6-tasks/_data/task_events.ndjson"), today),
         "habits": _habits(today),
+        "hand_habit": _hand_habit(today),
         "needs_you": needs_you,
-        "due_review": None if needs_you else _due_review(today),
-        # How many rolling reviews are due, the home page's one included.
-        "reviews_due": len(_due_reviews(today)),
-        "pick_date": pick_date,
-        # Today's record all day, so its Done buttons stay through the evening.
-        "picks": _picks(today, by_id, ctx),
-        # Tomorrow's record, from EVENING_HOUR on only: what the 2+1 band shows then.
-        "tomorrow_picks": _picks(tomorrow, by_id, ctx) if evening else None,
-        # Every critical pick for today is done, so the page offers more work for today.
-        "all_picks_done": _all_picks_done(today),
-        # Suggestions for pick_date, kept filled once today's picks are all done, so the
-        # page can always offer a full 2+1.
-        "suggested": suggest(pick_date, SUGGESTED_COUNT),
-        "handoffs": [_row(t, ctx) for t in ready if t.get("agent_doable") == "yes"][:HANDOFF_COUNT],
+        # Today's menu all day, so its Done buttons stay through the evening.
+        "menu": _home_menu(today, records, open_by_id, ctx),
+        # Tomorrow's menu, from EVENING_HOUR on.
+        "tomorrow_menu": _home_menu(tomorrow, records, open_by_id, ctx) if evening else None,
+        "handoffs": [_row(t, ctx) for t in ready
+                     if t.get("agent_doable") == "yes" and not is_work_task(t, projects)][:HANDOFF_COUNT],
         "offer_open_day": evening and now.weekday() in (4, 5),
         "rate_target": {"date": target, "unrated": target_row.get("rating") is None},
         "welcome_back": _welcome_back(today),
@@ -815,19 +844,21 @@ def build_home(env, now):
         "pulse": _pulse(today),
         "trends": _trends(today),
         "week": _week(today),
+        "week_fetched_at": week_fetched_at(),
+        "health_changed_at": health_changed_at(),
+        # Open task id -> the project it is listed under, and the ids on the Work tab.
+        "project_of": {t["id"]: p["id"] for t in open_tasks if (p := project_home(t, projects))},
+        "work_ids": [t["id"] for t in open_tasks if is_work_task(t, projects)],
         "tour_look": _tour_look(areas, focus, _active_projects(list(projects.values())), tasks, today),
         "daily_sync": daily_sync(env, now),
     }
+    home["project_steps"] = project_steps(home["projects"]["active"])
     home["sync_needs_look"] = sync_needs_look(home["daily_sync"])
-    _tag_picks(home, open_tasks, today)
-    # The one due review is the one every surface shows (review_forms.current_review:
-    # never done, then most overdue, skipping one with nothing to ask), so the home
-    # card, the /review page and `/pfc-review` in chat always name the same one.
-    if home["due_review"] is not None:
-        try:
-            import review_forms
-            r = review_forms.current_review(home, today, repo=REPO)
-            home["due_review"] = {"id": r["id"], "label": r["label"], "skill": REVIEW_SKILLS.get(r["id"])} if r else None
-        except Exception:  # noqa: BLE001 — the cadence-only pick stands
-            pass
+    _tag_menu(home)
+    # The one review every surface shows, as its form (review_forms.current_review).
+    try:
+        import review_forms
+        home["review"] = review_forms.current_review(home, today, repo=REPO)
+    except Exception:  # noqa: BLE001 — the page still renders without it
+        home["review"] = None
     return home

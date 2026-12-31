@@ -57,15 +57,15 @@ Fetch today's events from Google Calendar using the MCP connector:
 - If no events, say "No events scheduled today."
 - If calendar is unavailable, skip this section silently
 
-### 3. Daily Focus (2+1)
+### 3. Today's task menu
 
 ```bash
-grep "$(date +%Y-%m-%d)" 6-tasks/_data/daily-focus.ndjson | tail -1
+python3 automations/scripts/web_data.py --home | jq '.menu'
 ```
 
-- Show the 2 critical items and 1 bonus item
-- For each, show completion status
-- If no focus set today, say "No daily focus set — tomorrow's 2+1 gets picked at the evening check-in (or on the web home page, if you run it). Run /pfc-pick-tasks if you want something to work on now."
+- First "On it today": each `on_it` task by title, `(from yesterday)` when it carried over
+- Then the `ranked` rows, then the `back` rows with their `label`
+- Nothing chosen: list the rows and add one line, "Nothing chosen yet; `/pfc-pick-tasks` or the home page takes a choice." No count of what is unchosen
 
 ### 4. Daily Habits — This Week
 
@@ -110,12 +110,7 @@ For each active project, show:
 - Simple progress bar: `[======----] 60%`
 - Velocity: `X.X parts/wk → est <YYYY-MM-DD>` vs deadline; flag 🟢 / 🟡 / 🔴. Calc: `parts_per_day = completed_parts / max(1, days_elapsed_since_started)`; `est_completion = today + ceil(remaining_parts / parts_per_day)` if `parts_per_day > 0`, else `—`. 🟢 on or before deadline · 🟡 ≤7 days late · 🔴 >7 days late.
 
-Also check for on-deck projects (wanted next, not started):
-```bash
-grep '"status":"on-deck"' 5-projects/_data/projects.ndjson
-```
-
-Show on-deck projects in a smaller "On deck" sub-section.
+Critical projects come first. Then one line: `Parked: N` (`jq -c 'select(.status=="parked")' 5-projects/_data/projects.ndjson | wc -l`).
 
 If no projects exist, say "No active projects."
 

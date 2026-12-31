@@ -17,7 +17,7 @@ This skill brings those changes in **on your terms**. Three guarantees, in prior
 
 ## Read this before pulling — three caveats
 
-1. **The template is tailored to one person's workflows.** Some changes will fit you; some won't. Drop the ones that don't. The template's whole shape — VAVFPTH, the 2+1 daily focus, the skills, the persona system — was built around how *one specific brain* operates well. Defaults assume ADHD/autism/executive-function variants, but no two profiles in that audience are identical. The system was always meant to be edited; pulling updates is no exception.
+1. **The template is tailored to one person's workflows.** Some changes will fit you; some won't. Drop the ones that don't. The template's whole shape — VAVFPTH, the daily task menu, the skills, the persona system — was built around how *one specific brain* operates well. Defaults assume ADHD/autism/executive-function variants, but no two profiles in that audience are identical. The system was always meant to be edited; pulling updates is no exception.
 
 2. **Upstream changes may clash with your modifications.** If you've customized a skill, a schema, or a config file, an incoming change to the same file conflicts. **Your version wins by default** — take upstream only where you actively want the new behavior.
 

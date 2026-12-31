@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
-from pfc_writes import (complete_task, drop_pick, drop_task, log_habit, rate_day, retire_anchor, set_parked, set_picks,
-                        set_project, set_rating, skip_suggestion, stamp_review)
+import pytest
+
+from pfc_writes import (choose_task, complete_task, drop_task, log_habit, rate_day, retire_anchor, set_parked,
+                        set_project, set_rating, skip_suggestion, stamp_review, store_menu, unchoose_task)
 
 TODAY = "2025-09-10"
 
@@ -22,119 +24,58 @@ def _focus_day(date=TODAY, critical=None, bonus=None, completed=None, bonus_comp
 # ---------------------------------------------------------------- complete_task
 
 def test_complete_task_marks_done_and_appends_event():
-    tasks, events, focus = [_task()], [], []
-    status, info = complete_task(tasks, events, focus, "task-20250901-001", TODAY, "web")
+    tasks, events = [_task()], []
+    status, info = complete_task(tasks, events, "task-20250901-001", TODAY, "web")
     assert status == "completed"
     assert tasks[0]["status"] == "done"
     assert tasks[0]["completed"] == TODAY
     assert events == [{"task_id": "task-20250901-001", "event": "completed", "timestamp": TODAY, "source": "web"}]
-    assert info == {"title": "Book a checkup", "email_linked": False, "focus_updated": False}
+    assert info == {"title": "Book a checkup", "email_linked": False}
 
 
 def test_complete_task_uses_the_source_it_is_given():
     events = []
-    complete_task([_task()], events, [], "task-20250901-001", TODAY, "trello")
+    complete_task([_task()], events, "task-20250901-001", TODAY, "trello")
     assert events[0]["source"] == "trello"
 
 
 def test_complete_task_already_done_changes_nothing():
     tasks = [_task(status="done", completed="2025-09-02")]
-    events, focus = [], [_focus_day(critical=["task-20250901-001"])]
-    status, info = complete_task(tasks, events, focus, "task-20250901-001", TODAY, "web")
+    events = []
+    status, info = complete_task(tasks, events, "task-20250901-001", TODAY, "web")
     assert status == "already_done"
     assert tasks[0]["completed"] == "2025-09-02"
     assert events == []
-    assert focus[0]["completed"] == []
-    assert info == {"title": "Book a checkup", "email_linked": False, "focus_updated": False}
+    assert info == {"title": "Book a checkup", "email_linked": False}
 
 
 def test_complete_task_unknown_id_changes_nothing():
-    tasks, events, focus = [_task()], [], []
-    status, info = complete_task(tasks, events, focus, "task-19990101-001", TODAY, "web")
+    tasks, events = [_task()], []
+    status, info = complete_task(tasks, events, "task-19990101-001", TODAY, "web")
     assert status == "unknown"
     assert tasks == [_task()]
     assert events == []
-    assert info == {"title": "", "email_linked": False, "focus_updated": False}
+    assert info == {"title": "", "email_linked": False}
 
 
 def test_complete_task_email_linked_when_thread_id_is_a_non_empty_string():
-    status, info = complete_task([_task(source_email_thread_id="thread-0001")], [], [], "task-20250901-001", TODAY, "web")
+    status, info = complete_task([_task(source_email_thread_id="thread-0001")], [], "task-20250901-001", TODAY, "web")
     assert status == "completed"
     assert info["email_linked"] is True
 
 
 def test_complete_task_not_email_linked_for_null_or_empty_thread_id():
     for value in (None, "", 42):
-        _, info = complete_task([_task(source_email_thread_id=value)], [], [], "task-20250901-001", TODAY, "web")
+        _, info = complete_task([_task(source_email_thread_id=value)], [], "task-20250901-001", TODAY, "web")
         assert info["email_linked"] is False, value
 
 
-def test_complete_task_adds_a_critical_pick_to_todays_completed():
-    focus = [_focus_day(critical=["task-20250901-002", "task-20250901-001"], completed=["task-20250901-002"])]
-    _, info = complete_task([_task()], [], focus, "task-20250901-001", TODAY, "web")
-    assert focus[0]["completed"] == ["task-20250901-002", "task-20250901-001"]
-    assert focus[0]["bonus_completed"] is False
-    assert info["focus_updated"] is True
-
-
-def test_complete_task_does_not_duplicate_a_completed_critical_pick():
-    # The task was reopened by hand after being ticked off in the 2+1.
-    focus = [_focus_day(critical=["task-20250901-001"], completed=["task-20250901-001"])]
-    _, info = complete_task([_task()], [], focus, "task-20250901-001", TODAY, "web")
-    assert focus[0]["completed"] == ["task-20250901-001"]
-    assert info["focus_updated"] is False
-
-
-def test_complete_task_starts_completed_when_the_record_has_none():
-    day = {"date": TODAY, "critical": ["task-20250901-001"], "bonus": None}
-    focus = [day]
-    _, info = complete_task([_task()], [], focus, "task-20250901-001", TODAY, "web")
-    assert day["completed"] == ["task-20250901-001"]
-    assert info["focus_updated"] is True
-
-
-def test_complete_task_sets_bonus_completed_for_the_bonus_pick():
-    focus = [_focus_day(critical=["task-20250901-002"], bonus="task-20250901-001")]
-    _, info = complete_task([_task()], [], focus, "task-20250901-001", TODAY, "web")
-    assert focus[0]["bonus_completed"] is True
-    assert focus[0]["completed"] == []
-    assert info["focus_updated"] is True
-
-
-def test_complete_task_ticks_the_focus_date_it_is_given():
-    focus = [_focus_day(date="2025-09-09", critical=["task-20250901-001"]),
-             _focus_day(critical=["task-20250901-001"])]
-    tasks = [_task()]
-    _, info = complete_task(tasks, [], focus, "task-20250901-001", TODAY, "trello", focus_date="2025-09-09")
-    assert focus[0]["completed"] == ["task-20250901-001"]
-    assert focus[1]["completed"] == []
-    assert tasks[0]["completed"] == TODAY
-    assert info["focus_updated"] is True
-
-
-def test_complete_task_leaves_other_days_focus_alone():
-    yesterday = _focus_day(date="2025-09-09", critical=["task-20250901-001"], bonus="task-20250901-001")
-    focus = [yesterday]
-    _, info = complete_task([_task()], [], focus, "task-20250901-001", TODAY, "web")
-    assert yesterday["completed"] == []
-    assert yesterday["bonus_completed"] is False
-    assert info["focus_updated"] is False
-
-
-def test_complete_task_leaves_todays_focus_alone_when_the_task_is_not_in_it():
-    day = _focus_day(critical=["task-20250901-002"], bonus="task-20250901-003")
-    focus = [day]
-    _, info = complete_task([_task()], [], focus, "task-20250901-001", TODAY, "web")
-    assert day == _focus_day(critical=["task-20250901-002"], bonus="task-20250901-003")
-    assert info["focus_updated"] is False
-
-
 def test_complete_task_mutates_the_lists_in_place():
-    tasks, events, focus = [_task()], [], [_focus_day(critical=["task-20250901-001"])]
-    ids = (id(tasks), id(events), id(focus))
-    complete_task(tasks, events, focus, "task-20250901-001", TODAY, "web")
-    assert (id(tasks), id(events), id(focus)) == ids
-    assert len(tasks) == 1 and len(events) == 1 and len(focus) == 1
+    tasks, events = [_task()], []
+    ids = (id(tasks), id(events))
+    complete_task(tasks, events, "task-20250901-001", TODAY, "web")
+    assert (id(tasks), id(events)) == ids
+    assert len(tasks) == 1 and len(events) == 1
 
 
 # ---------------------------------------------------------------- log_habit
@@ -238,13 +179,6 @@ def test_set_parked_leaves_other_records_alone():
     assert other == _focus("focus-20250706-002", title="Learn a language")
 
 
-def test_complete_task_bonus_already_ticked_is_not_an_update():
-    focus = [_focus_day(bonus="task-20250901-001", bonus_completed=True)]
-    _, info = complete_task([_task()], [], focus, "task-20250901-001", TODAY, "web")
-    assert focus[0]["bonus_completed"] is True
-    assert info["focus_updated"] is False
-
-
 # ---------------------------------------------------------------- drop_task
 
 def test_drop_task_logs_a_deleted_event_and_names_the_record_to_remove():
@@ -276,15 +210,16 @@ def test_drop_task_email_linked():
     assert info["email_linked"] is True
 
 
-def test_drop_task_ever_picked_for_a_2_plus_1_hands_back_an_archive_copy():
+def test_drop_task_named_by_an_older_record_hands_back_an_archive_copy():
     focus = [_focus_day(date="2025-09-05", bonus="task-20250901-001")]
     _, info = drop_task([_task()], [], "task-20250901-001", TODAY, "web", focus)
     assert info["archive"] == {**_task(), "dropped": TODAY}
 
 
-def test_drop_task_ever_skipped_hands_back_an_archive_copy():
-    # A `skipped` id must still resolve (scripts/validate.sh step 6b), the same as a pick.
-    focus = [{"date": "2025-09-05", "critical": [], "bonus": None, "skipped": ["task-20250901-001"]}]
+@pytest.mark.parametrize("field", ["menu", "back", "chosen", "skipped"])
+def test_drop_task_ever_on_a_menu_hands_back_an_archive_copy(field):
+    # Every id a record names must still resolve (scripts/validate.sh step 6b).
+    focus = [{"date": "2025-09-05", field: ["task-20250901-001"]}]
     _, info = drop_task([_task()], [], "task-20250901-001", TODAY, "web", focus)
     assert info["archive"] == {**_task(), "dropped": TODAY}
 
@@ -322,28 +257,50 @@ def test_rate_day_keeps_unasked_fields_null_or_untouched():
     assert fresh[-1]["hyperfocused"] is False
 
 
-# ---------------------------------------------------------------- set_picks
+# ---------------------------------------------------------------- the task menu
 
-def test_set_picks_one_critical_and_no_bonus():
+MENU = {"menu": ["t1", "t2"], "back": ["b1"]}
+
+
+def _day(**over):
+    return {"date": TODAY, "menu": ["t1", "t2"], "back": ["b1"], "chosen": [], "skipped": [], **over}
+
+
+def test_store_menu_saves_once_and_the_first_save_wins():
     focus = []
-    assert set_picks(focus, TODAY, ["task-1"], None) == "added"
-    assert focus[-1]["critical"] == ["task-1"] and focus[-1]["bonus"] is None
+    assert store_menu(focus, TODAY, MENU) == "added" and focus == [_day()]
+    assert store_menu(focus, TODAY, {"menu": ["t9"], "back": []}) == "unchanged" and focus == [_day()]
 
 
-def test_set_picks_same_picks_twice_is_unchanged():
+def test_store_menu_on_an_older_record_keeps_what_it_holds():
+    focus = [{**_focus_day(critical=["t7"]), "skipped": ["t8"]}]
+    assert store_menu(focus, TODAY, MENU) == "updated"
+    assert focus[0]["critical"] == ["t7"] and focus[0]["skipped"] == ["t8"] and focus[0]["menu"] == ["t1", "t2"]
+
+
+def test_choosing_saves_the_menu_and_a_second_tap_changes_nothing():
     focus = []
-    set_picks(focus, TODAY, ["task-1", "task-2"], "task-3")
-    assert set_picks(focus, TODAY, ["task-1", "task-2"], "task-3") == "unchanged"
+    assert choose_task(focus, TODAY, "t2", MENU) == "chosen" and focus == [_day(chosen=["t2"])]
+    assert choose_task(focus, TODAY, "t2", MENU) == "unchanged"
 
 
-def test_set_picks_keeps_project_slot_and_done_picks_that_remain():
-    focus = [{"date": TODAY, "critical": ["task-1", "task-2"], "bonus": "task-3", "project": "task-9",
-              "completed": ["task-1", "task-2"], "bonus_completed": True}]
-    assert set_picks(focus, TODAY, ["task-2", "task-4"], "task-3") == "updated"
-    assert focus[0]["project"] == "task-9" and focus[0]["completed"] == ["task-2"]
-    assert focus[0]["bonus_completed"] is True
-    set_picks(focus, TODAY, ["task-2"], "task-5")
-    assert focus[0]["bonus_completed"] is False
+def test_choosing_a_task_that_is_not_on_the_menu_leaves_the_rows_alone():
+    focus = []
+    choose_task(focus, TODAY, "t9", MENU)
+    assert focus == [_day(chosen=["t9"])]
+
+
+def test_choosing_a_skipped_task_brings_it_back():
+    focus = [_day(skipped=["t1"])]
+    assert choose_task(focus, TODAY, "t1", MENU) == "chosen"
+    assert focus == [_day(chosen=["t1"])]
+
+
+def test_unchoose_puts_the_task_back_on_the_menu():
+    focus = [_day(chosen=["t1", "t2"])]
+    assert unchoose_task(focus, TODAY, "t1") == "unchosen" and focus == [_day(chosen=["t2"])]
+    assert unchoose_task(focus, TODAY, "t1") == "unchanged"
+    assert unchoose_task([], TODAY, "t1") == "unchanged"
 
 
 # ---------------------------------------------------------------- stamp_review
@@ -357,19 +314,16 @@ def test_stamp_review():
 
 # ---------------------------------------------------------------- skip_suggestion
 
-def test_skip_suggestion_creates_a_record_for_a_day_with_none():
+def test_skip_suggestion_saves_the_menu_for_a_day_with_none():
     focus = []
-    assert skip_suggestion(focus, TODAY, "task-1") == "added"
-    assert focus == [{"date": TODAY, "critical": [], "bonus": None, "completed": [], "bonus_completed": False,
-                      "skipped": ["task-1"]}]
+    assert skip_suggestion(focus, TODAY, "t1", MENU) == "added" and focus == [_day(skipped=["t1"])]
 
 
-def test_skip_suggestion_adds_to_an_existing_list_once():
-    focus = [_focus_day(critical=["task-9"])]
-    assert skip_suggestion(focus, TODAY, "task-1") == "updated"
-    assert skip_suggestion(focus, TODAY, "task-2") == "updated"
-    assert focus[0]["skipped"] == ["task-1", "task-2"] and focus[0]["critical"] == ["task-9"]
-    assert skip_suggestion(focus, TODAY, "task-1") == "unchanged"
+def test_skip_suggestion_adds_once_and_takes_the_task_off_chosen():
+    focus = [_day(chosen=["t1"])]
+    assert skip_suggestion(focus, TODAY, "t1", MENU) == "updated"
+    assert focus == [_day(skipped=["t1"])]
+    assert skip_suggestion(focus, TODAY, "t1", MENU) == "unchanged"
 
 
 # ---------------------------------------------------------------- set_rating
@@ -427,12 +381,12 @@ def test_retire_anchor():
 # ---------------------------------------------------------------- set_project
 
 def test_set_project_switches_between_active_and_parked():
-    rows = [{"id": "p", "name": "P", "active": False, "status": "on-deck"}]
+    rows = [{"id": "p", "name": "P", "active": False, "status": "parked", "critical": True}]
     assert set_project(rows, "p", True) == "updated"
     assert rows[0]["active"] is True and rows[0]["status"] == "active"
     assert set_project(rows, "p", True) == "unchanged"
     assert set_project(rows, "p", False) == "updated"
-    assert rows[0]["active"] is False and rows[0]["status"] == "parked"
+    assert rows[0]["active"] is False and rows[0]["status"] == "parked" and "critical" not in rows[0]
 
 
 def test_set_project_refuses_closed_projects_and_unknown_ids():
@@ -443,39 +397,8 @@ def test_set_project_refuses_closed_projects_and_unknown_ids():
     assert rows[0]["status"] == "done"
 
 
-# ---------------------------------------------------------------- drop_pick
-
-def test_drop_pick_removes_a_critical_pick_and_skips_it_for_the_day():
-    focus = [_focus_day(critical=["task-1", "task-2"], bonus="task-3")]
-    assert drop_pick(focus, TODAY, "task-2") == "dropped"
-    assert focus[0]["critical"] == ["task-1"] and focus[0]["bonus"] == "task-3"
-    assert focus[0]["skipped"] == ["task-2"] and focus[0]["dropped"] == ["task-2"]
-
-
-def test_drop_pick_clears_the_bonus():
-    focus = [_focus_day(critical=["task-1"], bonus="task-3")]
-    assert drop_pick(focus, TODAY, "task-3") == "dropped"
-    assert focus[0]["bonus"] is None and focus[0]["bonus_completed"] is False
-
-
-def test_drop_pick_clears_the_project_slot():
-    focus = [{**_focus_day(critical=["task-1"]), "project": "task-9", "project_completed": False}]
-    assert drop_pick(focus, TODAY, "task-9") == "dropped"
-    assert "project" not in focus[0] and "project_completed" not in focus[0]
-
-
-def test_drop_pick_leaves_a_done_pick_alone():
-    focus = [_focus_day(critical=["task-1"], completed=["task-1"])]
-    assert drop_pick(focus, TODAY, "task-1") == "unknown"
-    assert focus[0]["critical"] == ["task-1"]
-
-
-def test_drop_pick_a_task_dropped_once_and_picked_again_stays():
-    focus = [{**_focus_day(critical=["task-1"]), "skipped": ["task-1"], "dropped": ["task-1"]}]
-    assert drop_pick(focus, TODAY, "task-1") == "unchanged"
-    assert focus[0]["critical"] == ["task-1"]
-
-
-def test_drop_pick_unknown_day_or_task():
-    assert drop_pick([], TODAY, "task-1") == "unknown"
-    assert drop_pick([_focus_day(critical=["task-1"])], TODAY, "task-2") == "unknown"
+def test_the_third_failed_day_of_an_agent_review_leaves_a_flag():
+    from pfc_writes import review_failed
+    ledger = [{"id": "usage-audit", "label": "Usage audit", "mode": "agent"}]
+    assert [review_failed(ledger, "usage-audit", f"2025-09-0{d}") for d in (1, 2, 2, 3)] == ["saved", "saved", "unchanged", "flagged"]
+    assert ledger[0]["flag"].startswith("Usage audit could not run")

@@ -9,6 +9,7 @@ Folder-scoped operational rules for any agent reading or writing in `6-tasks/`. 
 | `_data/tasks.ndjson` | One task per line | Mutable in place (status, completed date, etc.) |
 | `_data/tasks-archive.ndjson` | One archived task per line | Append-only at archive time |
 | `_data/task_events.ndjson` | One event per line | **Append-only — never rewrite** |
+| `_data/recurring.ndjson` | One recurring-task rule per line | Mutable via `jq`; stop a rule with `active: false` |
 | `_data/daily-focus.ndjson` | One day per line | Append for new day, mutate in place during the day |
 
 ## Schema
@@ -16,6 +17,10 @@ Folder-scoped operational rules for any agent reading or writing in `6-tasks/`. 
 - Task records: `config/task_schema.yaml`
 - ID format: `task-YYYYMMDD-NNN` where `YYYYMMDD` is the creation date in `$LOCAL_TZ` and `NNN` is a per-day sequence number starting at `001`.
 - Daily-focus records: see [`../docs/data-model.md`](../docs/data-model.md) § daily-focus.
+
+## Recurring tasks
+
+A rule in `_data/recurring.ndjson` ("pay the rent on the 1st") makes an ordinary task `lead_days` (default 2) before each due date, with that date as its deadline. `automations/scripts/recurring_tasks.py` runs each morning in the daily sync, or by hand. Each due date gets one task; a missed one stays open and the next still arrives. Add a rule with `pfc-add-task` § Recurring tasks. For something you want to do often rather than finish by a date, use a habit.
 
 ## Hard rules
 
@@ -51,31 +56,26 @@ Audits and health checks **never** archive tasks. Archival happens in exactly tw
 
 Archiving means moving `status: "done"` records out of `_data/tasks.ndjson` and appending them to `_data/tasks-archive.ndjson`. Completed tasks are never deleted: `pfc-add-task`'s duplicate check and `pfc-email-triage`'s thread dedup both query the archive, so dropping records there would let handled items respawn.
 
-## Daily focus — 2+1 (+ optional project slot)
+## The daily task menu
 
-Each day carries 3 deliberate tasks plus an optional 4th:
+Each day offers a short menu to choose from, not an assignment. The user chooses; nothing is picked for them.
 
-- **2 critical items** — most important things to accomplish
-- **1 bonus task** — stretch item if time and energy allow
-- **(optional) 1 project task** — a 4th slot reserved for a pre-planned active-project task
+- **Up to 5 ranked rows**: overdue and nearly due tasks take turns with the priority order, AA first, with at least one quick task (XS or S) when there is one
+- **Up to 3 back-burner rows**: the tasks not seen for longest, so nothing in the backlog is forgotten
 
-Logged in `_data/daily-focus.ndjson` under `critical` (2 ids), `bonus` (1 id), and optionally `project` (1 id).
+The rules are Python, never judgement in chat: `automations/scripts/task_rank.py` (the order) and `automations/scripts/task_menu.py` (what rests, what carries over). Agent-doable, deferred and blocked tasks are never offered.
 
-### Picked the night before, not the morning of
+- **It rotates.** A row shown three days running rests for four, because a list that never changes stops being read. A task due soon does not rest.
+- **"I'll do this"** (`web_write.py choose`) moves a task to "On it today". Any open task can be chosen, on the menu or not. Not done by night, it stays in view one more day.
+- **"Not today"** (`web_write.py skip-suggestion`) hides a task for that day. It stays open.
+- **"Put back"** (`web_write.py unchoose`) undoes a choice.
+- **Choosing nothing is a normal day.** Never count, list or comment on menu rows that were not chosen.
 
-The 2+1 is **staged the evening before** by the evening check-in, not chosen the morning it applies to. The record for tomorrow's date is written tonight.
+Every surface reads the same menu: `python3 automations/scripts/web_data.py --home | jq '.menu'`, and `.tomorrow_menu` from about 6 PM.
 
-Why the night before rather than the morning: picking is a planning act, and planning at the moment you're supposed to *start* puts a decision in front of the thing you were already having trouble starting. Deciding the night before means the morning has no decision in it — the picks are already made and waiting. It also means the picks bend out of a running state (the check-in you're already in) instead of needing to be summoned cold.
+One record per date in `_data/daily-focus.ndjson`: `{date, menu, back, chosen, skipped}` (field list: `docs/data-model.md`). It is saved by the daily sync or by the first choice of the day (`web_write.py store-menu`), and never for a date beyond tomorrow, because a plan made further ahead is wrong by the time it arrives. Records from before the menu hold `critical` and `bonus` instead; they are still valid history. Completing a task does not touch this file: the completion event in `task_events.ndjson` is the record.
 
-**Ceiling: exactly one day ahead. Never stage a 2+1 for a date beyond tomorrow.** Writing `daily-focus` records two or three days out produces a plan that's already wrong by the time it arrives — an overdue task lands, a meeting moves, energy is different — and then the stale picks either get silently ignored (teaching you the 2+1 doesn't mean anything) or get re-picked anyway, which made the advance work waste. One day is far enough to remove the morning decision and near enough that tomorrow's conditions are still knowable.
-
-Consequences to hold:
-
-- **At most two open focus records at any moment:** today's (in flight) and tomorrow's (staged). Anything further out is a bug.
-- **A same-day re-pick is legitimate** and mutates today's existing record in place — it does not append a second row for the same date. One row per date, always.
-- **When the 2+1 for a date changes, anything mirroring it must change in the same breath** — the calendar anchor annotation and the Trello board both. A focus write that leaves a mirror showing stale picks is a bug, not a lag.
-
-**Project tasks live outside the 2+1.** A task with `project != "none"` is pre-planned work; it should NOT compete with standalone tasks for the 2 critical slots. Reserving the 4th slot for an active-project task makes that work visible in the daily flow without crowding the standalone 2+1. Project work runs on its own deadline cadence and is surfaced via the project status block (see `../5-projects/AGENTS.md` § Daily project status), not via 2+1 prioritization.
+**Project tasks** are never menu rows. A task in an open project is listed under it on the web Projects page (`home_data.project_home`), and the next one of each active project, the lowest open `sequence` first, is on the Next project steps card (`.project_steps`). A task left over from a finished project goes back to the task list. **Work tasks** (`work: true`) are only on the web Work tab and the reMarkable's `5 - Work` page, until they are copied into the job's system and moved out.
 
 ## Task breakdown
 
@@ -100,7 +100,7 @@ Rules:
 1. **Set it at capture time.** `pfc-add-task` asks or infers. Unclassified (`null`) is only for older records.
 2. **A `no` must be defensible.** "Only I can do it" means the *doing* is the point (learning, presence, voice) or it needs the user's body in a place. "It'd be faster if I did it" is not a `no`.
 3. **Never mark a relationship or parenting conversation `yes`.** An agent may prepare the material; the conversation is the user's.
-4. **`yes` tasks batch.** They are meant to be run several at once in separate browser tabs and supervised, not picked one at a time into the 2+1. Pull the batch with:
+4. **`yes` tasks batch.** They are meant to be run several at once in separate browser tabs and supervised, not put one at a time on the menu. Pull the batch with:
    ```bash
    jq -r 'select(.status == "open" and .agent_doable == "yes") | .id + " — " + .description' \
      6-tasks/_data/tasks.ndjson
@@ -108,7 +108,7 @@ Rules:
 
 ## Slippage / pfc-revive
 
-See `../5-projects/AGENTS.md` § Slippage — the skill spans tasks + projects, and projects are higher-stakes (vision/values aligned). Task-side triggers are: open task ≥30 days, high-impact open task ≥7 days, same task carried in 2+1 ≥3 days without completion.
+See `../5-projects/AGENTS.md` § Slippage — the skill spans tasks + projects, and projects are higher-stakes (vision/values aligned). Task-side triggers are: open task ≥30 days, high-impact open task ≥7 days, same task chosen ≥3 days without completion.
 
 ## See also
 

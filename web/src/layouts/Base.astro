@@ -8,8 +8,8 @@ import { META_POLICY } from '../lib/csp'
 interface Props { title: string; lede?: string; heading?: string }
 const { title, lede, heading } = Astro.props
 const path = Astro.url.pathname
-// Three tabs: the one page, the task list, and the one due review.
-const tabs: [string, string][] = [['/', 'Now'], ['/tasks', 'Tasks'], ['/review', 'Review']]
+// Five tabs: the one page, the tasks in no project, the work tasks, each project with its tasks, and the review.
+const tabs: [string, string][] = [['/', 'Now'], ['/tasks', 'Tasks'], ['/work', 'Work'], ['/projects', 'Projects'], ['/review', 'Review']]
 const pageTitle = title === 'PFC' ? title : `${title} | PFC`
 ---
 <!doctype html>

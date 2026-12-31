@@ -7,26 +7,37 @@ required_fields:
   - area          # must match a folder under 2-areas/
   - title
   - status        # green | yellow | red — DERIVED, not hand-typed. Written by
-                  # automations/scripts/focus_status.py from the primary
-                  # vehicle's trailing-28-day completion rate:
+                  # automations/scripts/focus_status.py from the AVERAGE
+                  # of every vehicle's share: a measured habit's
+                  # trailing-28-day rate, a hand-rated habit's set light
+                  # and a project's light (green 1.0, yellow 0.5, red 0):
                   #   green >= 0.70 · yellow 0.40-0.69 · red < 0.40
                   # red means "not happening", NOT "paused" — use `parked`
                   # for a deliberate stop.
   - quarter       # YYYY-QN, e.g. 2025-Q1 (the season it was picked for)
   - created       # YYYY-MM-DD
-  - habits        # ordered array of habit ids from config/habit_schema.yaml.
-                  # FIRST entry is the primary vehicle and drives the traffic
-                  # light; later entries are supporting. Required for
-                  # foundation + pursuit; may be [] for consuming (a podcast
+  - habits        # habit ids from config/habit_schema.yaml. Each counts equally
+                  # in the light; the first measured one is the count shown.
+                  # Every active foundation and pursuit needs a habit here or a
+                  # project in `projects`; may be [] for consuming (a podcast
                   # is not a rep). A focus with no vehicle is a wish.
   - impact        # high | medium | low
   - urgency       # high | medium | low
   - parked        # true = deliberately paused. Distinct from status:red,
-                  # which means "not happening". Parked focuses are excluded
-                  # from the pursuit cap and from the forcing function.
+                  # which means "not happening". Parked focuses hold no
+                  # slot and are left out of every list and forcing function.
 optional_fields:
   - medium        # book | podcast | audiobook (consuming tier only), else null
   - link          # {type: vision|habit|project, ref: <slug/id>} or null (nearest real parent)
+  - slot          # which pursuit slot it holds (config/focus.yaml): one live
+                  # pursuit per slot, except slots with no limit.
+  - slot_since    # YYYY-MM-DD it took the slot; "not moving" counts from here
+  - turn_ends     # YYYY-MM-DD, only on the live focus in the slot that takes turns
+  - rests_until   # YYYY-MM-DD its next turn may start; only with parked: true
+  - stayed_until  # YYYY-MM-DD the swap question waits until ("4 more weeks")
+  - projects      # project ids (5-projects/_data/projects.ndjson) whose progress
+                  # counts in the light next to the habits. Downward, like
+                  # habits; distinct from `link`, which points up.
   - landing       # when/where/trigger string (anchor-first), or null
   - retired_date  # YYYY-MM-DD when retired, else null
   - notes

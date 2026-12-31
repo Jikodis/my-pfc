@@ -22,7 +22,8 @@ def ask_claude(prompt):
         for line in (REPO / ".env").read_text().splitlines():
             if line.startswith("CLAUDE_CODE_OAUTH_TOKEN="):
                 env["CLAUDE_CODE_OAUTH_TOKEN"] = line.split("=", 1)[1].strip().strip("\"'")
-    p = subprocess.run([CLAUDE, "-p", prompt, "--allowedTools", "", "--output-format", "text"],
+    p = subprocess.run([CLAUDE, "-p", "--allowedTools", "", "--output-format", "text"],
+                       input=prompt,  # on stdin: one command-line argument is limited to 128 KB
                        capture_output=True, text=True, timeout=600, env=env, cwd="/tmp")
     if p.returncode != 0:
         raise RuntimeError(f"claude exit {p.returncode}: {(p.stderr or p.stdout).strip()[-300:]}")

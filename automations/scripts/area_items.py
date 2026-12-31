@@ -149,10 +149,14 @@ def habit_light(habit_id, logs, schema, today):
         return None, "habit not found in config/habit_schema.yaml"
     end = date.fromisoformat(today)
     window = {(end - timedelta(days=i)).isoformat() for i in range(WINDOW_DAYS)}
-    done = len({r["date"] for r in logs
-                if r.get("habit_id") == habit_id and r.get("completed") is True and r.get("date") in window})
-    pace = h["frequency"] * WINDOW_DAYS / 7
-    return pace_light(done, h["frequency"], WINDOW_DAYS), f"done {done} of the last {WINDOW_DAYS} days, pace is {round(pace)}"
+    mine = [r for r in logs if r.get("habit_id") == habit_id and r.get("date") in window]
+    done = len({r["date"] for r in mine if r.get("completed") is True})
+    # A skipped day, a wearable's `No data` day included, comes off the days that count.
+    counted = WINDOW_DAYS - len({r["date"] for r in mine if r.get("skipped") is True})
+    if not counted:
+        return None, f"no data in the last {WINDOW_DAYS} days"
+    pace = h["frequency"] * counted / 7
+    return pace_light(done, h["frequency"], counted), f"done {done} of the last {WINDOW_DAYS} days, pace is {round(pace)}"
 
 
 def sleep_light(day_rows):

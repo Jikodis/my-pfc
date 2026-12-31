@@ -1,24 +1,12 @@
 /**
- * The Review page's two pure pieces: the line that says why the review is up, and the
- * answers object a filled form becomes.
+ * The review form's one pure piece (`src/components/ReviewForm.astro`, on the home page
+ * and `/review`): the answers object a filled form becomes.
  *
  * Which review is due, and what its form asks, come from Python
- * (`automations/scripts/review_forms.py` through `getReview`). This module rewords a
- * stored number and reshapes what was tapped and typed; it decides nothing.
+ * (`automations/scripts/review_forms.py` as `home.review` and through `getReview`). This
+ * module reshapes what was tapped and typed; it decides nothing.
  */
 import { PROMPTS, chatPrompt } from './chat/prompts'
-
-/** The words for how late the review is. `overdueDays` is null for a review never done. */
-export function reviewDue(overdueDays: number | null): string {
-  if (overdueDays === null) return 'Never done yet.'
-  if (overdueDays <= 0) return 'Due today.'
-  return `${overdueDays} ${overdueDays === 1 ? 'day' : 'days'} overdue.`
-}
-
-/** How many reviews wait, said so it is clear only one is shown. */
-export function dueCountLine(count: number): string {
-  return `${count} ${count === 1 ? 'review' : 'reviews'} due; one at a time.`
-}
 
 /** What the page holds: the option tapped per row, the note per row, the text per prompt. */
 export type FormState = {

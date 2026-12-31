@@ -15,7 +15,7 @@ Trello is the phone surface — interactive, checkable, always a tap away. TRMNL
 **ambient** surface: a screen that sits in the room and shows the thing without being
 opened. That distinction matters. A screen you stop noticing is worse than no screen,
 so a TRMNL plugin is not a reminder system and should not be sold as one. It earns its
-place when the content changes on its own — today's 2+1, today's habit row, the current
+place when the content changes on its own — today's task menu, today's habit row, the current
 focus — so the screen is different every time you glance at it.
 
 **Do not port the whole Trello board to e-ink.** Trello has ~20 lists because tapping
@@ -138,7 +138,7 @@ to get wrong.
 
 | How the change happens | When the repo knows |
 |---|---|
-| Agent or page action: the home page, "change my 2+1", complete a task in chat or on the page | **Immediately.** The skill or `web_write.py` writes NDJSON and commits in the same step. |
+| Agent or page action: the home page, "I'll do the first one", complete a task in chat or on the page | **Immediately.** The skill or `web_write.py` writes NDJSON and commits in the same step. |
 | Checking a card off in the Trello widget | Only when `trello_writeback.py` runs: the daily sync job ([`install/daily-sync.md`](install/daily-sync.md)), or on demand |
 | Marks on the reMarkable pages | Within about 15 minutes (`pfc-remarkable-sync`, every 10 minutes; [`remarkable.md`](remarkable.md)) |
 | Auto-fetched data (sleep, activity → Body first) | Only when the scheduled fetch runs |
@@ -156,7 +156,7 @@ refresh-rate setting (Device Settings → Battery & Sleep). More frequent costs 
 and TRMNL is explicit that the timing is fuzzy and
 [not a clock](https://help.trmnl.com/en/articles/12746770-trmnl-is-not-a-clock).
 
-**Net:** with polling, an agent-made change to the 2+1 reaches the screen on the next
+**Net:** with polling, an agent-made change to the menu reaches the screen on the next
 device refresh, with nothing in between. That is the ceiling, and it is a good one.
 
 ### Private plugins only
@@ -287,11 +287,11 @@ All eleven use the polling strategy.
 | Plugin | Web band | Shows |
 |---|---|---|
 | `pfc-pulse` | Body first | The verdict and its light, tonight's move, three stats (slept, awake, the exercise habit today), then only the levers off target last night, worst first, with nights on target over 30; levers on target fold into a count |
-| `pfc-today` | The 2+1 | The why line, today's picks (an overdue pick carries its date), picks done, tomorrow's picks after about 6 PM, at most three rows of what needs you, and the hand-off count |
-| `pfc-habits` | Habits | "N of M daily habits logged today", the daily habits still to log, and the monthly habits on one line; logged and automatic ones fold into counts |
-| `pfc-week` | Week | Seven days from today, at most three events a day with the rest counted |
+| `pfc-today` | Pick from these | The why line, what you are on today, the menu rows with why each is there, tomorrow's menu after about 6 PM, at most three rows of what needs you, and the hand-off count |
+| `pfc-habits` | Habits | "N of M daily habits done today", every daily habit with its state (Done, Not yet, Not done, No data), the monthly count, and the one hand-rated habit of the day |
+| `pfc-week` | Week | Multi-day events as banners with their dates, then seven days from today, at most five events a day with the rest counted |
 | `pfc-focus` | Focuses | "N of M live focuses are red", the re-pick callout, then each tier's focuses not green, worst first; green and parked fold into counts |
-| `pfc-projects` | Projects | "N active, M stalled", then at most three active projects with percent, the next task and days idle; parked and on deck as one count |
+| `pfc-projects` | Projects | "N active, M stalled", then at most three active projects with percent, the next task and days idle; parked ones as one count |
 | `pfc-trends` | Trends | The last 30 days: trends not green with their reason, the green ones on one "on track" line |
 | `pfc-areas` | Areas | The plate (committed of free waking hours, with a bar), the life wheel's green count and its areas not green, worst first; household as a green count plus the rooms that need a look |
 | `pfc-values` | Values | The values in rank order and, large, the question of the day |
@@ -301,8 +301,8 @@ All eleven use the polling strategy.
 Eleven screens is the full set the repo ships, not a target. A playlist of two or
 three you actually read beats eleven you scroll past.
 
-`pfc-today` follows the home page's 2+1 band: today's picks all day, and from about
-6 PM tomorrow's picks under them once they are set.
+`pfc-today` follows the home page's Pick from these band: today's menu all day, and from about
+6 PM tomorrow's under it.
 
 ## Changing what the wall shows
 
@@ -338,10 +338,10 @@ one to the playlist, check its source has real content:
 
 | Plugin | Needs |
 |---|---|
-| `pfc-today` | `6-tasks/_data/daily-focus.ndjson` (set a 2+1) and open tasks |
+| `pfc-today` | `6-tasks/_data/daily-focus.ndjson` (choose a task) and open tasks |
 | `pfc-habits` | habits defined in `config/habit_schema.yaml`, plus a few days of logs |
 | `pfc-pulse` | `data/day-tracking.ndjson` with `health` populated (a wearable connector, or manual entry) |
-| `pfc-trends` | `data/day-tracking.ndjson` ratings and a few weeks of 2+1 picks |
+| `pfc-trends` | `data/day-tracking.ndjson` ratings and a few weeks of chosen tasks |
 | `pfc-focus` | `4-focus/_data/focus.ndjson` |
 | `pfc-projects` | active projects and open tasks |
 | `pfc-areas` | `2-areas/_data/life-wheel.ndjson` (items in `2-areas/_data/area-items.ndjson` add the plate) |

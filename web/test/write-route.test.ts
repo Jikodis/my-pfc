@@ -19,10 +19,12 @@ const TASK = 'task-20250901-001'
 type Routes = {
   complete: typeof import('../src/pages/api/write/complete-task')
   drop: typeof import('../src/pages/api/write/drop-task')
+  move: typeof import('../src/pages/api/write/move-to-work')
   habit: typeof import('../src/pages/api/write/log-habit')
   park: typeof import('../src/pages/api/write/park-focus')
   rate: typeof import('../src/pages/api/write/rate-day')
-  picks: typeof import('../src/pages/api/write/set-picks')
+  choose: typeof import('../src/pages/api/write/choose')
+  unchoose: typeof import('../src/pages/api/write/unchoose')
   stamp: typeof import('../src/pages/api/write/stamp-review')
   skip: typeof import('../src/pages/api/write/skip-suggestion')
   area: typeof import('../src/pages/api/write/set-area')
@@ -47,10 +49,12 @@ async function load(mode = 'ok', env: Record<string, string> = {}): Promise<Rout
   routes = {
     complete: await import('../src/pages/api/write/complete-task'),
     drop: await import('../src/pages/api/write/drop-task'),
+    move: await import('../src/pages/api/write/move-to-work'),
     habit: await import('../src/pages/api/write/log-habit'),
     park: await import('../src/pages/api/write/park-focus'),
     rate: await import('../src/pages/api/write/rate-day'),
-    picks: await import('../src/pages/api/write/set-picks'),
+    choose: await import('../src/pages/api/write/choose'),
+    unchoose: await import('../src/pages/api/write/unchoose'),
     stamp: await import('../src/pages/api/write/stamp-review'),
     skip: await import('../src/pages/api/write/skip-suggestion'),
     area: await import('../src/pages/api/write/set-area'),
@@ -249,7 +253,6 @@ describe('the write routes pass the writer\'s answer on', () => {
 
 describe('the day write routes', () => {
   const RATE = '/api/write/rate-day'
-  const PICKS = '/api/write/set-picks'
   const STAMP = '/api/write/stamp-review'
   const day = { date: '2025-11-01', energy: 4, mood: 3, focus: 5 }
 
@@ -280,35 +283,6 @@ describe('the day write routes', () => {
     expect(argv()).toEqual(['rate-day', '2025-11-01', '4', '3', '5', 'hyper:no'])
   })
 
-  it('set-picks refuses more than eight critical ids, none, bad ids, and a bad bonus', async () => {
-    const { picks } = await load()
-    const a = 'task-20250901-001'
-    const bad: unknown[] = [
-      { date: '2025-11-01', critical: Array.from({ length: 9 }, (_, i) => `task-20250901-${String(i + 1).padStart(3, '0')}`) },
-      { date: '2025-11-01', critical: [] },
-      { date: '2025-11-01', critical: ['--dry-run'] },
-      { date: '2025-11-01', critical: a },
-      { date: '2025-11-01', critical: [a], bonus: 'bonus:x' },
-      { date: 'tomorrow', critical: [a] },
-    ]
-    for (const body of bad) expect((await call(picks.POST, post(body, {}, PICKS))).status, JSON.stringify(body)).toBe(400)
-    expect(ran()).toBe(false)
-  })
-
-  it('set-picks passes ids as separate argv entries', async () => {
-    const { picks } = await load()
-    const a = 'task-20250901-001'
-    const b = 'task-20250901-002'
-    const c = 'task-20250901-003'
-    expect((await call(picks.POST, post({ date: '2025-11-01', critical: [a, b] }, {}, PICKS))).status).toBe(200)
-    expect(argv()).toEqual(['set-picks', '2025-11-01', a, b])
-    expect((await call(picks.POST, post({ date: '2025-11-01', critical: [a], bonus: c }, {}, PICKS))).status).toBe(200)
-    expect(argv()).toEqual(['set-picks', '2025-11-01', a, `bonus:${c}`])
-    // A done pick travels with the open ones when more work is pulled in.
-    expect((await call(picks.POST, post({ date: '2025-11-01', critical: [a, b, c] }, {}, PICKS))).status).toBe(200)
-    expect(argv()).toEqual(['set-picks', '2025-11-01', a, b, c])
-  })
-
   it('stamp-review refuses an id with a leading hyphen', async () => {
     const { stamp } = await load()
     for (const id of ['-rf', '--dry-run', 'Upper', 'x'.repeat(65), 7, undefined]) {
@@ -329,20 +303,31 @@ describe('the one-tap write routes', () => {
   const GROUND = 'ground-20250812-001'
   const PROJ = 'proj-20250801-001'
 
-  it('skip-suggestion refuses bad shapes before starting the writer', async () => {
-    const { skip } = await load()
-    const bad: unknown[] = [
-      { date: '2025-11-01' }, { id: TASK }, { date: 'today', id: TASK }, { date: '2025-02-30', id: TASK },
-      { date: '2025-11-01', id: '--dry-run' }, { date: '2025-11-01', id: [TASK] }, { date: '2025-11-01', id: GROUND },
-    ]
-    for (const body of bad) expect((await call(skip.POST, post(body, {}, path('skip-suggestion')))).status, JSON.stringify(body)).toBe(400)
-    expect(ran()).toBe(false)
-  })
+  for (const [name, key] of [['choose', 'choose'], ['unchoose', 'unchoose'], ['skip-suggestion', 'skip']] as const) {
+    it(`${name} refuses bad shapes before starting the writer`, async () => {
+      const route = (await load())[key]
+      const bad: unknown[] = [
+        { date: '2025-11-01' }, { id: TASK }, { date: 'today', id: TASK }, { date: '2025-02-30', id: TASK },
+        { date: '2025-11-01', id: '--dry-run' }, { date: '2025-11-01', id: [TASK] }, { date: '2025-11-01', id: GROUND },
+      ]
+      for (const body of bad) expect((await call(route.POST, post(body, {}, path(name)))).status, JSON.stringify(body)).toBe(400)
+      expect(ran()).toBe(false)
+    })
 
-  it('skip-suggestion passes the day and the id', async () => {
-    const { skip } = await load()
-    expect((await call(skip.POST, post({ date: '2025-11-01', id: TASK }, {}, path('skip-suggestion')))).status).toBe(200)
-    expect(argv()).toEqual(['skip-suggestion', '2025-11-01', TASK])
+    it(`${name} passes the day and the id`, async () => {
+      const route = (await load())[key]
+      expect((await call(route.POST, post({ date: '2025-11-01', id: TASK }, {}, path(name)))).status).toBe(200)
+      expect(argv()).toEqual([name, '2025-11-01', TASK])
+    })
+  }
+
+  it('move-to-work takes 1 to 50 task ids and passes them all', async () => {
+    const { move } = await load()
+    const bad: unknown[] = [{}, { ids: TASK }, { ids: [] }, { ids: [TASK, 'x'] }, { ids: ['--dry-run'] }, { ids: Array(51).fill(TASK) }]
+    for (const body of bad) expect((await call(move.POST, post(body, {}, path('move-to-work')))).status, JSON.stringify(body)).toBe(400)
+    expect(ran()).toBe(false)
+    expect((await call(move.POST, post({ ids: [TASK, 'task-20250901-002'] }, {}, path('move-to-work')))).status).toBe(200)
+    expect(argv()).toEqual(['move-to-work', TASK, 'task-20250901-002'])
   })
 
   for (const name of ['set-area', 'set-room'] as const) {

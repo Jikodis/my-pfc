@@ -2,16 +2,15 @@
   <div class="col gap--medium stretch-x">
     <div class="flex flex--col flex--left">
       <span class="value value--large">{{ logged }} of {{ count }}</span>
-      <span class="label">daily habits logged today</span>
+      <span class="label">daily habits done today</span>
     </div>
     <div class="flex flex--col flex--left gap--xsmall">
-      {% for r in todo %}
-        <span class="title title--small" data-clamp="1">{{ r.title }}</span>
-      {% else %}
-        <span class="title title--small">All logged today.</span>
+      {% for r in rows %}
+        <span class="title title--small" data-clamp="1">{{ r.title }}: {{ r.state }}</span>
       {% endfor %}
     </div>
-    {% if monthly_count > 0 %}<span class="label">Monthly: {{ monthly_logged }} of {{ monthly_count }} logged</span>{% endif %}
+    {% if monthly_count > 0 %}<span class="label">Monthly: {{ monthly_logged }} of {{ monthly_count }} done today</span>{% endif %}
+    {% if hand %}<span class="label" data-clamp="2">{% if hand.has_light %}{% render "status_shape", status: hand.status %} {{ hand.status }} {% endif %}{{ hand.title }}, {{ hand.age }}</span>{% endif %}
   </div>
 </div>
 

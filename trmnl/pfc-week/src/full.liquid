@@ -1,10 +1,17 @@
-<div class="layout layout--col layout--top">
+<div class="layout layout--col layout--top gap--small">
+  {% for b in banners %}
+    <div class="flex flex--row flex--between w--full">
+      <span class="title title--small lg:title--base" data-clamp="1">{{ b.title }}</span>
+      <span class="label label--filled lg:label--large no-shrink">{{ b.range }}</span>
+    </div>
+  {% endfor %}
+  {% if banners.size > 0 %}<div class="divider"></div>{% endif %}
   <div class="grid grid--cols-4 gap--large w--full">
     {% for d in days %}
       <div class="col gap--xsmall">
         <span class="title title--small lg:title--base">{{ d.label }}</span>
         {% for e in d.events %}
-          <span class="label lg:label--large" data-clamp="1">{{ e.time }} {{ e.title }}</span>
+          <span class="label lg:label--large" data-clamp="2">{{ e.time }} {{ e.title }}</span>
         {% else %}
           <span class="label lg:label--large">Nothing scheduled.</span>
         {% endfor %}

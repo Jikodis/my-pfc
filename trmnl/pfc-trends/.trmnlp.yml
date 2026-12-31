@@ -26,7 +26,7 @@ variables:
       {
         "name": "Picks done",
         "status": "RED",
-        "why": "9 of 20 critical picks done"
+        "why": "9 of 20 chosen tasks done"
       },
       {
         "name": "Energy",

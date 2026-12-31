@@ -18,6 +18,9 @@
 # well enough to rate. Set PFC_CHECKIN_LOOKBACK_DAYS higher to also list older
 # days for records-based reconstruction.
 #
+# It also names a trial the user said yes to in the weekly "Not moving" review
+# (data/what-works.ndjson, `walkthrough: "pending"`), so the first one is done together.
+#
 # Quiet until day tracking has started: if data/day-tracking.ndjson has no
 # rated day yet, the hook prints nothing.
 
@@ -35,8 +38,24 @@ TRACKING="$PROJECT_DIR/data/day-tracking.ndjson"
 LOOKBACK="${PFC_CHECKIN_LOOKBACK_DAYS:-1}"
 
 # Fail safe: no data file, no jq, no output. Never block a session.
-[ -f "$TRACKING" ] || exit 0
 command -v jq >/dev/null 2>&1 || exit 0
+WALK=$(jq -rs 'map(select(.walkthrough=="pending" and .status=="trying")) | first // empty | "\(.id)\t\(.feature)\t\(.change)"' \
+  "$PROJECT_DIR/data/what-works.ndjson" 2>/dev/null)
+if [ -n "$WALK" ]; then
+  IFS=$'\t' read -r WALK_ID WALK_FEATURE WALK_CHANGE <<< "$WALK"
+  cat <<EOF
+=== A TRIAL WAITING FOR ITS FIRST USE ===
+
+  $WALK_FEATURE: $WALK_CHANGE
+
+The user said yes to this in the "Not moving" review. Offer once, in one line, to do the
+first one together now. If yes, go one step at a time, then run
+  python3 automations/scripts/not_moving.py --walked $WALK_ID
+If no, drop it for this session.
+
+EOF
+fi
+[ -f "$TRACKING" ] || exit 0
 
 # Dates that already carry a rating (the marker that the day was rated).
 RATED=$(jq -r 'select(.rating != null) | .date' "$TRACKING" 2>/dev/null) || exit 0

@@ -87,10 +87,27 @@ task:
     type: string
     enum: ["phone", "laptop", "automation", "chat", "morning-planning", "email-triage"]
     default: "phone"
+  recurring_id:
+    type: string
+    nullable: true
+    description: "The rule in 6-tasks/_data/recurring.ndjson that made this task. Set by recurring_tasks.py."
+  occurrence:
+    type: string
+    format: "YYYY-MM-DD"
+    nullable: true
+    description: "The rule's due date this task is for. With recurring_id it stops the same date being made twice, so keep it when the deadline moves."
+  work:
+    type: boolean
+    default: false
+    description: "A task for the day job. Shown only on the web Work tab and the reMarkable's work page, to be copied into the system the job uses and then moved there (home_data.is_work_task). A task in an open project is listed under the project instead."
+  moved_to_work:
+    type: string
+    format: "YYYY-MM-DD"
+    description: "Archive only. The day a work task was moved to the job's system (web_write.py move-to-work). Its status stays open: it was not done here."
   source_email_thread_id:
     type: string
     nullable: true
-    description: "Gmail thread ID — the stable canonical identifier of the email this task came from. Primary dedup key for the email→task pipeline (pfc-email-triage Step 0): before creating a task from a labeled email, query tasks.ndjson + tasks-archive.ndjson by this field. Also drives reverse reconciliation — when the thread leaves the inbox, the linked task auto-completes. Set when source='email-triage'."
+    description: "Gmail thread ID — the stable canonical identifier of the email this task came from. Primary dedup key for the email→task pipeline (pfc-email-triage Step 0): before creating a task from a starred email, query tasks.ndjson + tasks-archive.ndjson by this field. Also drives reverse reconciliation — when the thread leaves the inbox, the linked task auto-completes. Set when source='email-triage'."
   source_email_subject:
     type: string
     nullable: true

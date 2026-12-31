@@ -7,12 +7,11 @@
 **Any event the PFC system creates gets the literal prefix `PFC - ` at the very start of the title.** No exceptions, no emoji before it — the prefix has to be the first characters so the calendar sorts and filters cleanly. This tells you at a glance which events came from the productivity system versus real life.
 
 ```
-PFC - 🎯 2+1 anchor (post-work)
 PFC - Evening Checkin
 PFC - ⭐ [AA-S] Complete important task [task-YYYYMMDD-NNN]
 ```
 
-Applies to everything the system writes: the 2+1 anchors, check-in reminders, `pfc-schedule-focus` per-task events, course/study series batches, and any recurring block a skill creates. It does **not** apply to events the user made themselves — never rename a personal event into the PFC namespace.
+Applies to everything the system writes: check-in reminders, `pfc-schedule-focus` per-task events, course/study series batches, and any recurring block a skill creates. It does **not** apply to events the user made themselves — never rename a personal event into the PFC namespace.
 
 This is a naming convention only. Lookups still find events by **time window**, never by title — so the prefix is safe to change and safe to rely on for human scanning, not for matching.
 
@@ -174,11 +173,7 @@ After batch-creating events, re-pull every target date (no `fullText` filter, bo
 
 ## Focus-task scheduling
 
-The 2+1 lands on the calendar via a **recurring anchor slot** (one event per day — pick times that fit your week, e.g. weekday late-afternoon, weekend morning). The evening check-in annotates **tomorrow's** anchor instance with tomorrow's pre-committed tasks; no per-task events are created.
-
-**Every 2+1 change re-annotates that day's anchor (mandatory).** Any time the 2+1 for a date is set, re-picked, or has a single slot swapped — night-before flow OR an ad-hoc same-day change — update that date's specific anchor instance (`<seriesId>_<YYYYMMDD>T…`) so its description matches `daily-focus.ndjson`. The calendar must never show stale picks after a 2+1 write.
-
-The standalone `pfc-schedule-focus` skill remains available for manual placement when a specific task needs a dedicated time block outside the anchor (e.g. invoked by `pfc-revive` for a reschedule). Its slot-finder (`automations/scripts/find_focus_slots.py`) enforces:
+The task menu lives on the web page, Trello, TRMNL and in chat, not on the calendar. When the user wants a time for a task they chose, `pfc-schedule-focus` places it (also invoked by `pfc-revive` for a reschedule). Its slot-finder (`automations/scripts/find_focus_slots.py`) enforces:
 
 **Allowed windows (your local timezone — defaults shown):**
 - Weekdays (Mon–Fri): 8–9 AM, 12–1 PM, 5–9 PM
@@ -190,10 +185,10 @@ Work hours (default 9 AM – noon, 1–5 PM — edit to match your schedule) are
 
 A 15-minute floor applies to every placement (`MIN_SLOT_MINUTES` in `find_focus_slots.py`). XS tasks represent ~5 minutes of effort but still get a 15-minute calendar block — tiny events are hard to see and easy to miss.
 
-**Title format:** `⭐ [AA-S] {description} [task-id]` (critical) or `Bonus: [AA-S] ...` (bonus). `AA-S` encodes impact + urgency + size, with impact/urgency mapped high→A, medium→B, low→C (same scheme as Gmail priority labels).
+**Title format:** `PFC - ⭐ [AA-S] {description} [task-id]`. `AA-S` encodes impact + urgency + size, with impact/urgency mapped high→A, medium→B, low→C.
 
-**Color:** all PFC-scheduled events use banana (`colorId: "5"`). One color is the visual signature that an event came from the PFC system — never vary by tier. The title prefix (`⭐ ` for critical, `Bonus: ` for bonus) carries the tier distinction.
+**Color:** all PFC-scheduled events use banana (`colorId: "5"`). One color is the visual signature that an event came from the PFC system — never vary by priority.
 
-**Event IDs** are persisted in `6-tasks/_data/daily-focus.ndjson` under `calendar_events`, so carry-forwards can move the same event rather than duplicate it.
+**Event IDs** are persisted in `6-tasks/_data/daily-focus.ndjson` under `calendar_events`, so a reschedule can move the same event rather than duplicate it.
 
 When in doubt, re-run `pfc-schedule-focus` — it's idempotent: updates existing events, creates missing ones, deletes orphans of swapped-out tasks.

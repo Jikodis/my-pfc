@@ -1,16 +1,32 @@
-# Tier definitions + caps for the Current Focus layer (4-focus/_data/focus.ndjson).
-# Caps are SOFT at render time — the board shows everything and warns 🟡 when a cap
-# is exceeded. Curate by retiring a focus, never by silently truncating the list.
+# Tier definitions and limits for the Current Focus layer (4-focus/_data/focus.ndjson).
+# Pursuit slots are HARD (scripts/validate.sh, automations/scripts/focus_slots.py). The other
+# caps are soft: the render shows everything and warns 🟡 when one is passed.
 tiers:
   foundation:
     label: "🧱 Foundations"
     cap: null          # soft ~4; not a scarcity cap (these are always-on keystones)
   pursuit:
     label: "🎯 Active Pursuits"
-    cap: 6             # HARD scarcity cap — the whole point of the layer
+    slots:             # live pursuits each slot holds; null = no limit. Rename or add your own.
+      always_on: 1     # the one thing this quarter is about
+      takes_turns: 1   # interests that share one slot, one at a time (`turns` below)
+      small_moments: 1 # a few minutes at one fixed place (an app, a book)
+      scheduled: null  # a class or lesson: the calendar already limits it
+    slot_labels:
+      always_on: "Always on"
+      takes_turns: "Takes turns"
+      small_moments: "Small moments"
+      scheduled: "Scheduled"
   consuming:
     label: "🎧 Currently Consuming"
     media_caps:
       book: 1
       podcast: 3
       audiobook: 1
+turns:
+  slot: takes_turns
+  days: 61             # about 2 months; the end only makes the weekly review ask
+  extend_days: 28      # "4 more weeks"
+# The "Not moving" review holds a new suggestion back in a week where one of these
+# habits fell to under half of its usual rate: fix sleep before changing the plan.
+input_habits: [sleep-on-time]

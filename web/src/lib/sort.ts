@@ -43,3 +43,12 @@ export function sortTaskRows<T extends TaskSortRow>(rows: T[], key: TaskSort): T
   }
   return [...rows].sort((a, b) => primary(a, b) || a.priority - b.priority)
 }
+
+/**
+ * A project's tasks in the order to do them: the next step first, then `sequence`
+ * (lesson order), then the order they came in.
+ */
+export function projectTasks<T extends { id: string; sequence?: number | null }>(tasks: readonly T[], next?: string): T[] {
+  const place = (t: T) => (t.id === next ? -1 : (t.sequence ?? Number.MAX_SAFE_INTEGER))
+  return [...tasks].sort((a, b) => place(a) - place(b))
+}

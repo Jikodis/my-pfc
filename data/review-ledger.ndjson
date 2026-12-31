@@ -1,21 +1,23 @@
-{"id":"stale-task-triage","label":"Stale task triage","tier":"weekly","cadence_days":7,"weekday_hint":null,"last_done":"2000-01-01"}
-{"id":"tasks-missing-area","label":"Tasks missing an area","tier":"weekly","cadence_days":7,"weekday_hint":null,"last_done":"2000-01-01"}
-{"id":"focus-accuracy","label":"Current Focus accuracy","tier":"weekly","cadence_days":7,"weekday_hint":null,"last_done":"2000-01-01"}
-{"id":"vision-relevance","label":"Vision relevance spot-check","tier":"weekly","cadence_days":7,"weekday_hint":null,"last_done":"2000-01-01"}
-{"id":"habit-rate","label":"Daily habit completion rates","tier":"weekly","cadence_days":7,"weekday_hint":null,"last_done":"2000-01-01"}
-{"id":"values-alignment","label":"Values alignment on active projects","tier":"weekly","cadence_days":7,"weekday_hint":null,"last_done":"2000-01-01"}
-{"id":"day-trend-peek","label":"Day-rating trend peek","tier":"weekly","cadence_days":7,"weekday_hint":null,"last_done":"2000-01-01"}
-{"id":"hypotheses-review","label":"Hypotheses touch pass","tier":"weekly","cadence_days":7,"weekday_hint":null,"last_done":"2000-01-01"}
-{"id":"life-wheel","label":"Life wheel rating","tier":"monthly","cadence_days":30,"weekday_hint":null,"last_done":"2000-01-01"}
-{"id":"household-status","label":"Household status rating","tier":"monthly","cadence_days":30,"weekday_hint":null,"last_done":"2000-01-01"}
-{"id":"project-progress","label":"Project progress review","tier":"monthly","cadence_days":30,"weekday_hint":null,"last_done":"2000-01-01"}
-{"id":"vision-activation","label":"Vision activation — lean in or let rest","tier":"monthly","cadence_days":30,"weekday_hint":null,"last_done":"2000-01-01"}
-{"id":"monthly-habits","label":"Monthly habit completion","tier":"monthly","cadence_days":30,"weekday_hint":null,"last_done":"2000-01-01"}
-{"id":"insights-review","label":"Insights review","tier":"monthly","cadence_days":30,"weekday_hint":null,"last_done":"2000-01-01"}
-{"id":"findings-alignment","label":"Findings alignment check","tier":"monthly","cadence_days":30,"weekday_hint":null,"last_done":"2000-01-01"}
-{"id":"trend-analysis","label":"Day-tracking trend analysis","tier":"monthly","cadence_days":30,"weekday_hint":null,"last_done":"2000-01-01"}
-{"id":"revive-outcomes","label":"Revive outcome review","tier":"monthly","cadence_days":30,"weekday_hint":null,"last_done":"2000-01-01"}
-{"id":"usage-audit","label":"Usage audit","tier":"monthly","cadence_days":30,"weekday_hint":null,"last_done":"2000-01-01"}
-{"id":"focus-repick","label":"Quarterly Current Focus re-pick","tier":"quarterly","cadence_days":90,"weekday_hint":null,"last_done":"2000-01-01"}
-{"id":"vision-brainstorm","label":"Vision / passion brainstorm","tier":"quarterly","cadence_days":90,"weekday_hint":null,"last_done":"2000-01-01"}
-{"id":"strengths-refresh","label":"Strengths & profile refresh","tier":"quarterly","cadence_days":90,"weekday_hint":null,"last_done":"2000-01-01"}
+{"id":"not-moving","label":"One thing that is not moving","tier":"weekly","cadence_days":7,"mode":"sample","part_of":"weekly","part":1,"last_done":"2000-01-01"}
+{"id":"stale-task-triage","label":"Stale task triage","tier":"weekly","cadence_days":7,"mode":"sample","last_done":"2000-01-01"}
+{"id":"tasks-missing-area","label":"Tasks missing an area","tier":"weekly","cadence_days":7,"mode":"agent","last_done":"2000-01-01"}
+{"id":"values-alignment","label":"Values alignment on active projects","tier":"weekly","cadence_days":7,"mode":"sample","last_done":"2000-01-01"}
+{"id":"habit-rate","label":"How your habits are going","tier":"weekly","cadence_days":14,"mode":"sample","last_done":"2000-01-01"}
+{"id":"day-trend-peek","label":"Day-rating trend peek","tier":"weekly","cadence_days":7,"mode":"agent","last_done":"2000-01-01"}
+{"id":"hypotheses-review","label":"Hypotheses","tier":"weekly","cadence_days":7,"mode":"agent","last_done":"2000-01-01"}
+{"id":"life-wheel","label":"Life areas","tier":"monthly","cadence_days":30,"mode":"sample","part_of":"monthly","part":1,"last_done":"2000-01-01"}
+{"id":"vision-activation","label":"Visions: lean in or let rest","tier":"monthly","cadence_days":30,"mode":"sample","part_of":"monthly","part":2,"last_done":"2000-01-01"}
+{"id":"household-status","label":"House areas","tier":"monthly","cadence_days":30,"mode":"sample","last_done":"2000-01-01"}
+{"id":"insights-review","label":"Insights","tier":"monthly","cadence_days":30,"mode":"sample","last_done":"2000-01-01"}
+{"id":"findings-alignment","label":"Findings that may be out of date","tier":"monthly","cadence_days":30,"mode":"sample","last_done":"2000-01-01"}
+{"id":"trend-analysis","label":"Trend analysis","tier":"monthly","cadence_days":30,"mode":"agent","last_done":"2000-01-01"}
+{"id":"revive-outcomes","label":"What happened to revived items","tier":"monthly","cadence_days":30,"mode":"sample","last_done":"2000-01-01"}
+{"id":"usage-audit","label":"Usage audit","tier":"monthly","cadence_days":30,"mode":"agent","last_done":"2000-01-01"}
+{"id":"focus-repick","label":"Focus re-pick","tier":"quarterly","cadence_days":90,"mode":"full","part_of":"quarterly","part":1,"last_done":"2000-01-01"}
+{"id":"vision-brainstorm","label":"Vision brainstorm","tier":"quarterly","cadence_days":90,"mode":"sample","part_of":"quarterly","part":2,"last_done":"2000-01-01"}
+{"id":"strengths-refresh","label":"Strengths and profile refresh","tier":"quarterly","cadence_days":90,"mode":"sample","part_of":"quarterly","part":3,"last_done":"2000-01-01"}
+{"id":"yearly-look-back","label":"Looking back","tier":"yearly","cadence_days":365,"mode":"sample","part_of":"yearly","part":1,"last_done":"2000-01-01"}
+{"id":"yearly-values","label":"Your values","tier":"yearly","cadence_days":365,"mode":"sample","part_of":"yearly","part":2,"last_done":"2000-01-01"}
+{"id":"yearly-areas","label":"Your life areas","tier":"yearly","cadence_days":365,"mode":"sample","part_of":"yearly","part":3,"last_done":"2000-01-01"}
+{"id":"yearly-visions","label":"Your visions","tier":"yearly","cadence_days":365,"mode":"sample","part_of":"yearly","part":4,"last_done":"2000-01-01"}
+{"id":"yearly-direction","label":"The year ahead","tier":"yearly","cadence_days":365,"mode":"sample","part_of":"yearly","part":5,"last_done":"2000-01-01"}

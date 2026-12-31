@@ -1,13 +1,17 @@
 <div class="layout layout--col layout--top">
   <div class="grid w--full">
-    {% for p in picks limit: 3 %}
+    {% for t in on_it limit: 1 %}
       <div class="col col--span-4 gap--xsmall">
-        <span class="label">{{ p.kind }}{% if p.done %} - done{% endif %}</span>
-        <span class="title title--small{% if p.done %} text--gray-50{% endif %}" data-clamp="3">{{ p.title }}</span>
+        <span class="label">On it today</span>
+        <span class="title title--small" data-clamp="3">{{ t.title }}</span>
       </div>
-    {% else %}
-      <div class="col col--span-12"><span class="title title--small">{{ picks_note }}</span></div>
     {% endfor %}
+    <div class="col {% if on_it.size > 0 %}col--span-8{% else %}col--span-12{% endif %} gap--xsmall">
+      {% for t in menu limit: 4 %}
+        <span class="label" data-clamp="1">{{ t.title }}</span>
+      {% endfor %}
+      {% if menu_note != "" %}<span class="title title--small">{{ menu_note }}</span>{% endif %}
+    </div>
   </div>
 </div>
 

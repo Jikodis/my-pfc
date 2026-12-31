@@ -41,12 +41,13 @@ def test_habit_ticks_skip_system_rows():
     assert fu.m_habit_ticks(d, W) == (1, 7)
 
 
-def test_finish_2plus1_counts_task_closed_that_day():
+def test_menu_features_count_days_not_tasks():
     d = FakeData(
-        daily_focus=[{"date": "2025-11-10", "critical": ["t1"], "completed": []},
-                     {"date": "2025-11-11", "critical": ["t2"], "completed": []}],
+        daily_focus=[{"date": "2025-11-10", "menu": ["t1", "t2"], "back": [], "chosen": ["t1"], "skipped": []},
+                     {"date": "2025-11-11", "menu": ["t2"], "back": [], "chosen": [], "skipped": []}],
         task_events=[{"task_id": "t1", "event": "completed", "timestamp": "2025-11-10"}])
-    assert fu.m_finish_2plus1(d, W) == (1, 2)
+    assert fu.m_choose_from_menu(d, W) == (1, 7)
+    assert fu.m_finish_from_menu(d, W) == (1, 2)
 
 
 def test_report_builds_on_live_repo():

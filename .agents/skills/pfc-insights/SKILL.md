@@ -74,9 +74,9 @@ Insights live in `data/insights.ndjson` (schema: [insight_schema.yaml](../../../
 
 ## Inside the rolling reviews
 
-This skill owns the `insights-review` item in the rolling-review ledger (`data/review-ledger.ndjson`, monthly cadence). When it comes up — surfaced by `pfc-evening-checkin` Step 3c or by `/pfc-review` — run **Monthly** mode:
+This skill owns the `insights-review` item in the rolling-review ledger (`data/review-ledger.ndjson`, monthly cadence). `/pfc-review` shows up to 3 insights a sitting and applies the answers. When the user wants to go through all of them, run **Monthly** mode:
 
 1. Show active insights from the last 30 days, plus any older ones still active.
 2. Ask: "any to archive or graduate?"
 3. Process the user's choices.
-4. Return control to the calling flow, which stamps `last_done` on the ledger item.
+4. Stamp it: `python3 automations/scripts/web_write.py stamp-review insights-review`.

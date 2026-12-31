@@ -37,15 +37,20 @@ Required: `id`, `status`, `description`, `created`. Canonical schema: [`config/t
 - `agent_doable` — optional `"yes"` | `"partly"` | `"no"` | `null`: who can actually do the work (an agent start to finish, an agent plus one human step, or only the user). See `6-tasks/AGENTS.md` § Agent delegation.
 - `area` — optional; lowercase, must match a folder in `2-areas/`. Used for standalone strategic tasks with no project (see the values-alignment section of `AGENTS.md`).
 - `depends_on` — optional array of task IDs (`["task-20250101-004", ...]`). The task is considered "blocked" until every listed task has `status == "done"`. `pfc-pick-tasks` hides blocked tasks from suggestions; `scripts/validate.sh` checks each ID resolves and rejects self-references.
-- `deferred` — optional boolean, default `false`. **Parked by the user: still open work, just deliberately out of rotation until they ask for it back.** Not a status — a deferred task is neither done nor abandoned. Set it when the user says "take it off the rotation", "park it", "stop offering it". Deferred tasks are hidden from `pfc-pick-tasks`, the evening check-in's 2+1 pool, the Trello `✅ Tasks` list, and `pfc-revive`'s slippage signals (so the system stops nagging about something the user consciously set down). They stay visible in `/pfc-list-tasks` under `⏸️ Parked (not in rotation)` — that is the only surface they appear on. Un-park by setting it to `false`. Why this exists: without it, the only ways to stop a task recurring in picks were to delete it or fake-complete it, both of which lose real work.
+- `deferred` — optional boolean, default `false`. **Parked by the user: still open work, just deliberately out of rotation until they ask for it back.** Not a status — a deferred task is neither done nor abandoned. Set it when the user says "take it off the rotation", "park it", "stop offering it". Deferred tasks are hidden from `pfc-pick-tasks`, the task menu, the Trello `✅ Tasks` list, and `pfc-revive`'s slippage signals (so the system stops nagging about something the user consciously set down). They stay visible in `/pfc-list-tasks` under `⏸️ Parked (not in rotation)` — that is the only surface they appear on. Un-park by setting it to `false`. Why this exists: without it, the only ways to stop a task recurring in picks were to delete it or fake-complete it, both of which lose real work.
 - `deferred_reason` — optional string, nullable. Why it was parked, in the user's own words. Shown alongside the task in `/pfc-list-tasks` so the reason is in view at un-park time.
-- `sequence` — optional 1-based integer. Used on project tasks where order matters (course curricula, ordered method books). `pfc-pick-tasks` and the evening check-in's 2+1 pick only surface the lowest-sequence open task per project — higher-sequence siblings stay hidden until the prior is done. Standalone tasks (`project: "none"`) leave this null.
-- `source_email_thread_id` — optional Gmail thread ID. Set when `source: "email-triage"`. Primary dedup key for the email-surfacing skills (`pfc-email-triage`, evening check-in): before creating a task from an email, those skills query `tasks.ndjson` + `tasks-archive.ndjson` by this field. Encodes the "labeled email = at least one linked task" principle.
+- `sequence` — optional 1-based integer. Used on project tasks where order matters (course curricula, ordered method books). `pfc-pick-tasks` and the task menu only surface the lowest-sequence open task per project — higher-sequence siblings stay hidden until the prior is done. Standalone tasks (`project: "none"`) leave this null.
+- `work` — optional boolean. A task for the day job: only on the web Work tab, to be copied into the system the job uses. `web_write.py move-to-work` then archives it with `moved_to_work: YYYY-MM-DD`; its status stays `open`, so it is never counted as done. A task in an open project is listed under the project whatever this says.
+- `source_email_thread_id` — optional Gmail thread ID. Set when `source: "email-triage"`. Primary dedup key for the email-surfacing skills (`pfc-email-triage`, evening check-in): before creating a task from an email, those skills query `tasks.ndjson` + `tasks-archive.ndjson` by this field. Encodes the "starred email = at least one linked task" principle.
 - `source_email_subject` — optional raw subject line (including any `Re:` / `Fwd:` prefix). Fallback dedup key when the thread ID is missing or no match is found; also surfaced to the user during dedup confirmation.
 
 ### `6-tasks/_data/tasks-archive.ndjson`
 
 Same shape as `tasks.ndjson`. Done tasks are moved here during the `stale-task-triage` review pass (or when the live file exceeds ~200 lines). A task dropped without being done (for example by `pfc-revive`) also moves here, with a `dropped` date (`YYYY-MM-DD`) and an `archived` event in `task_events.ndjson`.
+
+### `6-tasks/_data/recurring.ndjson` — rules for recurring tasks
+
+One rule per line: `{id, active, every, unit, start, lead_days, created, task: {...}}`. Schema and an example: [`config/recurring_task_schema.yaml`](../config/recurring_task_schema.yaml). `automations/scripts/recurring_tasks.py` (daily sync step 5) turns each due date into a task in `tasks.ndjson` that carries `recurring_id` (the rule) and `occurrence` (the due date).
 
 ### `6-tasks/_data/task_events.ndjson` — append-only audit log
 
@@ -74,8 +79,9 @@ Canonical schema: [`config/project_schema.yaml`](../config/project_schema.yaml).
 Fields:
 - `id` — `proj-YYYYMMDD-NNN`
 - `name`, `description`, `goal` — human-readable project context
-- `active` — boolean; backstop of 12 active at a time
-- `status` — optional lifecycle tag: `"active"`, `"on-deck"` (wanted next, not started; `active: false`), `"parked"` (deliberately stopped for now; `active: false`), `"done"`, or `"dropped"`. A row with no `status` reads as `active` when `active` is true and `on-deck` otherwise.
+- `active` — boolean; at most 4 active at a time
+- `status` — optional lifecycle tag: `"active"`, `"parked"` (not now, whether wanted next or stopped; `active: false`), `"done"`, or `"dropped"`. A row with no `status` reads as `active` when `active` is true and `parked` otherwise.
+- `critical` — optional boolean; at most two, each on an active project. Critical projects come first on every surface.
 - `excitement`, `impact`, `urgency` — `"low"` | `"medium"` | `"high"` (per schema)
 - `estimated_months` — optional, 1–3 typical
 - `area` — lowercase, must match a folder in `2-areas/`
@@ -85,20 +91,21 @@ Fields:
 - `priority_order` — optional ordered array of sub-parts
 - `created`, `deadline`, `completed` — `YYYY-MM-DD`
 
-### `6-tasks/_data/daily-focus.ndjson` — the 2+1 picks
+### `6-tasks/_data/daily-focus.ndjson` — the daily task menu
 
 ```json
-{"date":"2025-01-16","critical":["task-20250101-002","task-20250115-003"],"bonus":"task-20250101-017","completed":[],"bonus_completed":false}
+{"date":"2025-01-16","menu":["task-20250101-002","task-20250115-003"],"back":["task-20241201-004"],"chosen":["task-20250101-002"],"skipped":[]}
 ```
 
-- `date` — `YYYY-MM-DD`. The evening check-in (or the web home page after 6 PM) pre-stages **tomorrow's** record, so a date up to 1 day in the future is valid (the validator allows the +1-day ceiling).
-- `critical` — array of task ids (strings; must exist in `tasks.ndjson` or `tasks-archive.ndjson`), normally 2. At most 2 of them are undone; the rest are picks already done that day, kept when more work is pulled in after the first ones were finished (`web_write.py set-picks`). A record may carry `critical: []` when it holds only skips.
-- `bonus` — optional task id string (same existence rule)
-- `completed` — array of task ids from `critical` that were finished
-- `bonus_completed` — boolean
-- `skipped` — optional array of task ids (same existence rule) the web home page stops suggesting for that date (`web_write.py skip-suggestion`, read by `home_data.py`). A task named here moves to the archive when dropped, like a pick.
-- `dropped` — optional array of task ids swapped out of that day's 2+1 (`web_write.py drop-pick`, the reMarkable Today page's swap box, or archiving the task's `✅ The 2+1` card on Trello; all through `pfc_writes.drop_pick`). Each is also in `skipped`; the task stays open. Its presence stops the Trello sync's auto-pick for that day.
-- `source` — optional; `"auto"` when the Trello sync's auto-pick set the day's picks (`trello_writeback.auto_pick_today`, from the home page's suggestions). Any later change to the picks made without a source (the web's `set-picks`) removes it, because the picks are then the user's.
+One record per date: what was offered, what the user chose, and what they hid for the day. Every id must exist in `tasks.ndjson` or `tasks-archive.ndjson`.
+
+- `date` — `YYYY-MM-DD`, at most 1 day in the future (tomorrow's menu can be saved the evening before; the validator allows the +1-day ceiling).
+- `menu` — up to 5 ranked task ids, in order (`automations/scripts/task_menu.py`, ranked by `task_rank.py`).
+- `back` — up to 3 task ids from the back burner, the ones not seen for longest.
+- `chosen` — task ids the user said they will do (`web_write.py choose`). Any open task can be here, on the menu or not. One chosen yesterday and not done shows for one more day without being written again.
+- `skipped` — task ids hidden for that date ("Not today": `web_write.py skip-suggestion`, or an archived `🍽️ Pick from these` card on Trello). The task stays open.
+- Saved by `web_write.py store-menu` (the daily sync) or by the first choice of the day, so the rotation can read what was shown. Completing a task never writes here: the event in `task_events.ndjson` is the record.
+- **Older records** hold `critical` (array), `bonus` (id or null), `completed` and `bonus_completed` instead of `menu`. They stay valid and are never rewritten; the rotation and the trends read both shapes.
 - `calendar_events` — optional object written by `pfc-schedule-focus` for manually-placed per-task events; keyed by task id, each value has `event_id`, `start`, `end` (ISO timestamps).
 
 ### `7-habits/_data/habits-daily.ndjson`
@@ -113,11 +120,13 @@ Fields:
 - `source` — `"google_health_auto"` | `"manual"` | `"fitbit"` | `"evening-checkin"` | `"chat"` | `"trello"` | `"web"` (the web UI's Log buttons) | `"fitbit-derived"` (`derive_sleep_habit.py`) | `"calendar-derived"` (`derive_calendar_habits.py`) | `"health-derived"` (`derive_workout_habits.py`)
 - `value` — optional measurement (e.g. active-minutes count, bedtime)
 - `skipped` — optional boolean; `true` means the day was structurally unavailable (e.g. travel, illness, a family-time habit on a night the family is away). A skipped day is **not a miss** — habit-rate math excludes it from both numerator and denominator: `rate = completed / max(1, target_frequency - skipped_count)`.
-- `skip_reason` — optional free-text string; required when `skipped: true`. Short, human-readable.
+- `skip_reason` — optional free-text string; required when `skipped: true`. Short, human-readable. `"no wearable data"` is the derivers' own: a day the wearable sent nothing for, which every surface shows as `No data`.
 
 When `skipped: true`, `completed` must be `false`. The fields coexist so queries that only filter on `completed == true` keep working unchanged; skip-aware consumers (the `habit-rate` rolling review, trend analysis) read both.
 
 **Unlogged = missed.** A day with no record for an active habit counts as a miss in rate math — only an explicit `skipped: true` record excuses a day. This keeps rates honest when logging lapses.
+
+**Hand-rated habits have no rows.** A habit with `scored: false` in `config/habit_schema.yaml` names an area item (`item:`) and takes its light from the newest answer in `2-areas/_data/area-checkins.ndjson` (`automations/scripts/habit_kinds.py`).
 
 **`ramp` on the habit definition.** A habit in `config/habit_schema.yaml` that is not yet automatic carries `ramp: {starter, target, two_minute}`. `frequency` is the **live, ramped value** — never read `ramp.target` for rate math. Two consecutive green weeks propose a +1 step toward `target` (needs an explicit yes); one red week steps −1 automatically and never below `starter`. `two_minute` is the scaled-down version the never-miss-twice rule offers after two consecutive misses. Habits with no `ramp` block never step. Full mechanics: [`docs/habit-mechanics.md`](habit-mechanics.md).
 
@@ -344,29 +353,49 @@ A small, **cycling** set of "keep this front-of-mind right now" anchors — the 
 
 One record per active or retired focus — the capped, traffic-lit set of what's being actively pursued **this quarter** (Area → Vision → **Focus** → Habit). See [`docs/system-map.md`](system-map.md). Managed by `/pfc-focus`; rendered to the `🎯 Current Focus` Trello list.
 
-Fields: `id` (`focus-YYYYMMDD-NNN`), `tier` (`foundation`|`pursuit`|`consuming`), `area` (matches a `2-areas/` folder — the backbone), `title`, `medium` (`book`|`podcast`|`audiobook` for consuming, else null), `link` (`{type: vision|habit|project, ref}` — nearest real parent, or null), `habits` (ordered habit ids — the vehicles), `impact` / `urgency` (`high`|`medium`|`low`), `status` (`green`|`yellow`|`red` — **derived**), `parked` (bool), `quarter` (`YYYY-QN`), `landing` (anchor-first when/where/trigger, or null), `created`, `retired_date`, `notes`.
+Fields: `id` (`focus-YYYYMMDD-NNN`), `tier` (`foundation`|`pursuit`|`consuming`), `area` (matches a `2-areas/` folder — the backbone), `title`, `medium` (`book`|`podcast`|`audiobook` for consuming, else null), `link` (`{type: vision|habit|project, ref}` — nearest real parent, or null), `habits` (habit ids) and optional `projects` (project ids) — the vehicles, `impact` / `urgency` (`high`|`medium`|`low`), `status` (`green`|`yellow`|`red` — **derived**), `parked` (bool), `quarter` (`YYYY-QN`), `landing` (anchor-first when/where/trigger, or null), `created`, `retired_date`, `notes`.
 
-**`habits` — the vehicle link.** An ordered array of habit ids from `config/habit_schema.yaml`. The **first entry is primary and drives the traffic light**; later entries are supporting and are displayed but do not set the headline. Required for `foundation` and `pursuit` (validated); `consuming` is exempt — a podcast is not a rep. This is a **downward** link, distinct from `link`, which points one hop **up** to the nearest real parent. Both may be set. A focus with no vehicle is unmeasurable, which is why the validator fails on it.
+**`habits` and `projects` — the vehicle links.** Habit ids from `config/habit_schema.yaml` and project ids from `5-projects/_data/projects.ndjson`. **Each vehicle counts equally in the traffic light**; the first measured habit is only the one whose count is shown. At least one is required for `foundation` and `pursuit` (validated); `consuming` is exempt — a podcast is not a rep. These are **downward** links, distinct from `link`, which points one hop **up** to the nearest real parent. Both may be set. A focus with no vehicle is unmeasurable, which is why the validator fails on it.
 
-**`status` is DERIVED, never hand-typed.** `automations/scripts/focus_status.py` computes it from the primary vehicle's trailing-28-day completion rate — 🟢 ≥70% · 🟡 40–69% · 🔴 <40% — and `--write` stamps it back into the file so non-Python readers stay correct. The window for a habit never starts before that habit's `started` date.
+**`status` is DERIVED, never hand-typed.** `automations/scripts/focus_status.py` computes the **average of every vehicle's share**: a measured habit's trailing-28-day rate, a hand-rated habit's set light and a project's light (green 1, yellow 0.5, red 0) — 🟢 ≥70% · 🟡 40–69% · 🔴 <40% — and `--write` stamps it back into the file so non-Python readers stay correct. A vehicle with no light yet is left out, and nothing to average means no light, never red. The window for a habit never starts before that habit's `started` date.
 
-**`red` vs `parked`.** `status: red` means **not happening**, and a red pursuit still occupies a pursuit slot. A deliberate stop is `parked: true`, which renders 🅿️, frees a slot, and is exempt from the two-red-weeks forcing function.
+**`red` vs `parked`.** `status: red` means **not happening**, and a red pursuit still holds its slot. A deliberate stop is `parked: true`, which takes it off every list, frees its slot, and is exempt from the two-red-weeks forcing function.
+
+**Slots and turns.** `slot` is the pursuit slot (`config/focus.yaml`) and `slot_since` the day it took it. In the slot that takes turns, the live focus has `turn_ends`; a waiting one is `parked: true` with `rests_until`. `stayed_until` holds back the swap question after "4 more weeks". All written by `automations/scripts/focus_slots.py` through the weekly review or `web_write.py park-focus`.
 
 **`impact` / `urgency`** use the same `high|medium|low` enum as tasks and render as a two-letter code with impact first (A=high, B=medium, C=low): `AA` … `CC`. Trello focus card titles lead with the code so an alphabetical sort surfaces the most important focuses first. The ranking is a tie-breaker on short days, not a hit list.
 
-**Tiers + caps** (`config/focus.yaml`): 🧱 Foundations (soft ~4), 🎯 Active Pursuits (**hard cap 6**), 🎧 Currently Consuming (book 1 · podcast 3 · audiobook 1). Caps are soft-enforced at render (warn 🟡, never truncate — curate by parking or retiring). Canonical schema: [`config/focus_schema.yaml`](../config/focus_schema.yaml). Validated by `scripts/validate.sh` (schema + id format, area cross-ref, every non-consuming focus declares ≥1 vehicle habit, vehicle ids resolve against `config/habit_schema.yaml`, impact/urgency enums, pursuit cap ≤6 counting unparked pursuits, future-date guard).
+**Tiers + caps** (`config/focus.yaml`): 🧱 Foundations (soft ~4), 🎯 Active Pursuits (**one per slot**), 🎧 Currently Consuming (book 1 · podcast 3 · audiobook 1). Caps are soft-enforced at render (warn 🟡, never truncate — curate by parking or retiring). Canonical schema: [`config/focus_schema.yaml`](../config/focus_schema.yaml). Validated by `scripts/validate.sh` (schema + id format, area cross-ref, every non-consuming focus declares ≥1 vehicle, vehicle ids resolve, impact/urgency enums, no overfull slot, future-date guard).
 
 ### `data/review-ledger.ndjson` — Rolling Reviews ledger
 
-One record per review item — the weekly/monthly/quarterly review work that used to live in separate batch check-in rituals, now drip-fed through the evening check-in instead of batched into standalone events. Managed by the evening check-in's rolling-review step (nightly, ≤2 items) and `/pfc-review` (catch up on everything due at once).
+One record per review, 23 in the seed. `automations/scripts/review_forms.py` picks the one review every surface shows and builds its form; `/pfc-review` applies the answers. Schema: `config/review_ledger_schema.yaml`.
 
-Fields: `id` (stable slug mapped to a gate in `pfc-evening-checkin`, e.g. `stale-task-triage`), `label` (human-readable name), `tier` (`weekly`|`monthly`|`quarterly`), `cadence_days` (minimum days between surfacings — 7/30/90 respectively), `weekday_hint` (optional `0`=Mon..`6`=Sun soft ordering preference, or `null`), `last_done` (`YYYY-MM-DD` it was last surfaced-and-engaged; seeded with a far-past sentinel like `2000-01-01` meaning "never"), `seen` (optional: the row ids answered this round when a review had more rows than one form holds; written by `web_write.py review-seen` through `review_forms.py --finish`, cleared when the review is stamped).
+Fields: `id`, `label`, `tier` (`weekly`|`monthly`|`quarterly`|`yearly`), `cadence_days`, `last_done` (`YYYY-MM-DD`; the seed's `2000-01-01` means never), `mode` (`sample`: 3 rows, then stamped; `full`: every row, 3 a sitting; `agent`: done from the data, shown only when flagged). Optional: `part_of` and `part` (the big review it is a part of, shown only in that window), `seen` (rows already asked this round), `flag` (one sentence from an agent run that needs you, no dollar amounts), `failed_on` (days an agent run could not finish), `missed` (windows that closed with this part unanswered), `held` (`not-moving` only).
 
-**One review at a time:** `/pfc-review` and the web UI's `/review` page show the same one review as a fill-in form, picked by `automations/scripts/review_forms.py` (`current_review`: never done first, then most overdue, skipping a review whose form has nothing to ask). Answers from the web page arrive as `/pfc-review <id> answers <json>`.
+Every change goes through `web_write.py`: `stamp-review` (also clears `flag` and `failed_on`), `review-seen`, `review-flag`, `review-failed`, `review-missed`.
+
+**One review at a time**, at most 3 rows, never with a count or how late it is. Answers from a page arrive as `/pfc-review <id> answers <json>`.
 
 **Due/gate/cap model:** an item is a *candidate* once `today − last_done ≥ cadence_days`. Candidates are then filtered through a per-id **gate** — a small check (in `pfc-evening-checkin`) that returns a reason string only if there's genuinely something to act on (e.g. `tasks-missing-area` gates on an open task with no area); a due-but-empty-gate item silently passes without stamping and re-checks the next night. Gated candidates are sorted most-overdue-first and **capped at 2 surfaced per evening check-in** (`/pfc-review` has no cap — it surfaces everything due at once for a catch-up pass). Only items the user actually engages get `last_done` stamped to today; ignored items are left alone and re-surface on cadence. Seeded with items spanning all three tiers (stale-task triage, missing-area/values checks, focus accuracy, vision relevance, habit rates, day-trend peek, hypotheses review, life wheel, household status, project progress, vision activation, monthly habits, insights review, findings alignment, trend analysis, revive outcomes, usage audit, quarterly focus re-pick, vision brainstorm, strengths refresh).
 
 Canonical schema: [`config/review_ledger_schema.yaml`](../config/review_ledger_schema.yaml). Validated by `scripts/validate.sh` (schema conformance, unique ids, no future `last_done`).
+
+### `data/what-works.ndjson` — what you tried changing, and whether it worked
+
+```json
+{"id":"ww-20250106-001","date":"2025-01-06","feature":"Learn Spanish","item":"focus:focus-20250101-001","kind":"cadence","change":"10 minutes instead of a full session, for 4 weeks","why":"Nothing finished in 30 days.","status":"trying","review_on":"2025-02-03","outcome":null,"walkthrough":null}
+```
+
+One row per change you said yes to. `item` is what it changes (`feature:<id>` from `feature_use.py`, `focus:<id>`, `project:<id>`, `habit:<id>`). `kind` is `trial` (not really tried yet: two weeks), `cadence` (one change, four weeks) or `feature` (dropped or redesigned). `walkthrough` is `pending` until a trial's first use was done together, then its date. `status` goes `trying` → `works` / `did-not-work` / `never-started` (not a failure) / `dropped`; when `review_on` comes, the weekly `not-moving` review asks. Written by `automations/scripts/not_moving.py --apply`.
+
+### `data/focus-checkins.ndjson` — weekly session counts
+
+`{"date":"2025-01-12","focus_id":"focus-20250101-001","count":2}`: how many sessions the focus in the `takes_turns` slot had in the 7 days before `date` (`3+` is saved as 3), answered in the `not-moving` review.
+
+### `data/not-moving.json` — the "Not moving" review's small state
+
+`{"snoozed": {"<item>": "<date it may come back>"}, "words": {"item": "<item>", "text": "<change>"}}`. `words` is a better change your agent wrote for this week's item (`not_moving.py --words`), cleared once the form is answered.
 
 ### `data/ai-news.ndjson` — every blog post AI News kept or skipped
 

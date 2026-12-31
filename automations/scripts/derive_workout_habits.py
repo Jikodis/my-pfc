@@ -16,9 +16,10 @@ A date gets ONE completed row (source "health-derived") when at least one
 session that day has a listed `exerciseType` and, when `min_minutes` is set,
 lasted at least that long, however many sessions there are.
 
-How this differs from the sleep deriver: these habits are NOT `auto_derived`.
-A workout done without starting the watch still counts, so hand logging (chat,
-the Trello card) stays. The deriver only fills in what the watch saw.
+A habit whose every session you track can also be `auto_derived: true`: no Log button,
+and the watch alone decides. Without that flag a workout done without starting the watch
+still counts, so hand logging (the Log button, the Trello card, chat) stays and your row
+wins.
 
 Rules:
   - A session's length is its heart-rate-derived `real_minutes`
@@ -29,11 +30,14 @@ Rules:
     a real 45-minute lifting session, so the session type alone decides.
   - A row from any other source for that habit and date wins, whatever it says
     (done, missed or skipped). The deriver never writes beside it.
-  - `health.workouts` null or absent means the exercise fetch failed or never
-    ran for that day: nothing is written and an existing derived row is kept.
+  - `health.workouts` null or absent, or no day record at all, means the watch sent
+    nothing for that day: it gets a `No data` skip row (`skip_reason: "no wearable
+    data"`), which comes off the days that count. These run from the habit's `started`,
+    or the first day the watch ever sent workouts if that is later, to yesterday. An
+    existing derived rep on such a day is kept.
   - A day whose sessions are known and no longer include a match (a
     mis-started session was deleted) loses its derived row.
-  - No session never writes a miss. Absence already reads as a miss
+  - A known day with no session writes nothing. Absence already reads as a miss
     (7-habits/AGENTS.md), and a `false` for a day trained without the watch
     would be a fabricated miss.
   - Sessions dated before the habit's `started` are ignored.
@@ -45,10 +49,15 @@ fetch that changes the day record.
 Usage: python3 automations/scripts/derive_workout_habits.py [--dry-run]
 """
 import json
+import os
 import sys
+from datetime import date, datetime, timedelta
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import yaml
+
+import habit_kinds
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SOURCE = "health-derived"
@@ -67,7 +76,7 @@ def load_habits(schema):
         types = set(rule.get("types") or []) if isinstance(rule, dict) else set()
         if types:
             out.append({"id": h["id"], "types": types, "min_minutes": rule.get("min_minutes") or 0,
-                        "started": str(h.get("started") or "")})
+                        "started": habit_kinds.started(h) or ""})
     return out
 
 
@@ -98,8 +107,24 @@ def session_dates(habit, day_records):
     return hit, known
 
 
-def merge(existing, habit_id, hit, known):
-    """Rewrite this habit's derived rows; leave every other row alone."""
+def no_data_dates(habit, known, today):
+    """Days the watch sent no workouts list for, from max(started, the first known day)
+    to the day before `today` (which is still in progress)."""
+    if not known:
+        return set()
+    out, day = set(), date.fromisoformat(max(min(known), habit["started"]))
+    while day.isoformat() < today:
+        if day.isoformat() not in known:
+            out.add(day.isoformat())
+        day += timedelta(days=1)
+    return out
+
+
+def merge(existing, habit_id, hit, known, no_data=frozenset()):
+    """Rewrite this habit's derived rows; leave every other row alone.
+
+    A derived rep stays when its day later loses its data (no evidence either way); a
+    `No data` row stays only while its day still has none."""
     manual = {r.get("date") for r in existing
               if r.get("habit_id") == habit_id and r.get("source") != SOURCE}
     out, seen = [], set()
@@ -110,12 +135,18 @@ def merge(existing, habit_id, hit, known):
         day = row.get("date")
         if day in manual or day in seen:
             continue  # a hand-logged row wins; a duplicate derived row falls out
-        if day in hit or day not in known:
-            out.append(row)  # still backed by a session, or no evidence either way
+        if row.get("skip_reason") == habit_kinds.NO_DATA:
+            keep = day in no_data
+        else:
+            keep = day in hit or day not in known  # still backed by a session, or no evidence
+        if keep:
+            out.append(row)
             seen.add(day)
-        # sessions known and no match any more: drop
     out.extend({"habit_id": habit_id, "date": d, "completed": True, "source": SOURCE}
                for d in sorted(hit) if d not in seen and d not in manual)
+    out.extend({"habit_id": habit_id, "date": d, "completed": False, "skipped": True,
+                "skip_reason": habit_kinds.NO_DATA, "source": SOURCE}
+               for d in sorted(no_data) if d not in seen and d not in manual)
     return out
 
 
@@ -141,9 +172,16 @@ def _write_ndjson(path, records):
     tmp.replace(path)
 
 
-def run(repo, dry_run=False):
-    """Derive every workout habit. Returns True when the habit log changed (or would)."""
+def _reps(rows, habit_id):
+    return {r["date"] for r in rows if r.get("habit_id") == habit_id
+            and r.get("source") == SOURCE and r.get("completed")}
+
+
+def run(repo, dry_run=False, today=None):
+    """Derive every workout habit. Returns True when the habit log changed (or would).
+    `today` (local date) bounds the `No data` rows."""
     repo = Path(repo)
+    today = today or datetime.now(ZoneInfo(os.environ.get("LOCAL_TZ") or "America/Denver")).date().isoformat()
     habits = load_habits(yaml.safe_load((repo / SCHEMA).read_text()))
     if not habits:
         print("workout habits: no habit has a workout rule; nothing to do.")
@@ -154,11 +192,11 @@ def run(repo, dry_run=False):
     merged = existing
     for h in habits:
         hit, known = session_dates(h, days)
-        before = merged
-        merged = merge(merged, h["id"], hit, known)
-        added = sorted({r["date"] for r in merged if r.get("habit_id") == h["id"] and r.get("source") == SOURCE}
-                       - {r["date"] for r in before if r.get("habit_id") == h["id"] and r.get("source") == SOURCE})
-        print(f"{h['id']}: {len(hit)} days with a tracked session"
+        no_data = no_data_dates(h, known, today)
+        before = _reps(merged, h["id"])
+        merged = merge(merged, h["id"], hit, known, no_data)
+        added = sorted(_reps(merged, h["id"]) - before)
+        print(f"{h['id']}: {len(hit)} days with a tracked session, {len(no_data)} No data"
               + (f", new: {', '.join(added)}" if added else ""))
     if merged == existing:
         print("no change.")

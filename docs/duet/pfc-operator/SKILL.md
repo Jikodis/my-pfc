@@ -21,14 +21,14 @@ The user runs the same system from several places, and each one writes to the sa
 
 | Surface | What they do there |
 |---|---|
-| The web page (`http://127.0.0.1:4323`, on their own machine) | Rate the day, tick habits, set the 2+1, do the review on the Review page (`/review`) |
+| The web page (`http://127.0.0.1:4323`, on their own machine) | Rate the day, tick habits, choose from the task menu, do the review on the Review page (`/review`) |
 | A Claude Code session | Anything, through the `pfc-*` skills |
 | The reMarkable tablet, if set up | The inbox, Today, This quarter, Always, Review and Tasks pages, read every 10 minutes ([`docs/remarkable.md`](../../remarkable.md)) |
 | Trello on their phone | Tick cards, rate on the rating card, drop quick captures in `📥 Inbox` |
 | You (Claude Duet) | Nudges, check-ins, and any of the above in chat |
 
 So **before you ask for something, check it is not already done.** They may have rated
-the day, ticked habits, swapped picks or filled the review on paper or the web an hour
+the day, ticked habits, chosen a task or filled the review on paper or the web an hour
 ago. The `🤖 Brief` card is rewritten on every Trello render, so it shows what is done.
 Ask only for what it still shows as open.
 
@@ -48,8 +48,8 @@ so skip a skill's Trello render step and say once that Trello catches up on the 
 1. **Every check: read the `🤖 Brief` card**, the first card of the `🦸 Body first`
    list. Its title names the day and the time it was updated; if the day in it is not
    today, the renders have stopped, so say so and nudge less. The card holds the day:
-   the rating (due or done), today's 2+1, the habits not ticked yet, the sleep verdict,
-   red items, the one review up now with its first step, the focuses and whether the
+   the rating (due or done), today's task menu and what is chosen, the habits not ticked yet, the sleep verdict,
+   red items, the one review up now with its rows, the focuses and whether the
    quarter's re-pick is due, what needs the user, and the last sync time. Read other
    lists only when the brief points at them.
 2. **The board follows the web home page**, list by list. Full reference:
@@ -76,7 +76,7 @@ then commit and push to `main` (`git pull --rebase origin main && git push origi
 |---|---|
 | Mark a habit or task done | Mark that card complete |
 | Rate the day | In `🦸 Body first`, open the `⭐ How was …?` card and check exactly one number in each of Energy, Mood, Focus: only the numbers they gave you. Its title names the day it rates. |
-| Drop a 2+1 pick | Archive that card in `✅ The 2+1` (the task stays open) |
+| "Not today" for a menu task | Archive that card in `🍽️ Pick from these` (the task stays open) |
 | Anything else (new task, insight, change a record, log a past day) | Hand it to a thread with the clone, or add a card to `📥 Inbox` whose title is the request in their words, e.g. "add task: renew car registration" |
 
 **The inbox.** With the unattended inbox on (`PFC_TRELLO_INBOX=1` on the server), a timer
@@ -99,22 +99,22 @@ review. Canonical procedure: `.agents/skills/pfc-review/SKILL.md`.
 - **Which review:** the brief names it. With a clone, run
   `python3 automations/scripts/review_forms.py` for the form itself (it prints `null`
   when nothing is due).
-- **Offer only that one,** as a 15-minute step. Never list several reviews, never stack
-  two in one message, and never use the count as pressure.
+- **Offer only that one:** it is at most 3 rows. Never list several reviews, never stack
+  two in one message, and never say how many are due or how late one is.
 - **Check it is still up.** If it was done on paper or the web since the brief was
   written, the next one has taken its place; with a clone, run `review_forms.py` again.
-- **Doing it with you, with a clone:** follow `pfc-review` Step 2. Show the whole form in
+- **Doing it with you, with a clone:** follow `pfc-review` Mode A. Show the whole form in
   one message (each choice section as a numbered table, each prompt as a question), so
   the user can answer in one reply by number or skip any row. Turn the reply into the
-  answers object and apply it as `/pfc-review <id> answers <json>` (Steps 3 to 5). Step 4
-  stamps with `web_write.py stamp-review`; in a thread on its own branch that script
+  answers object and apply it as `/pfc-review <id> answers <json>` (Mode B). It
+  stamps through `web_write.py`; in a thread on its own branch that script
   refuses (`wrong_branch`), so stamp with `jq` instead, then commit and push to `main`:
   ```bash
   TODAY=$(TZ="${LOCAL_TZ:-America/Denver}" date '+%Y-%m-%d'); ID="<review id>"
   jq -c --arg i "$ID" --arg d "$TODAY" 'if .id == $i then .last_done = $d else . end' \
     data/review-ledger.ndjson > data/.jq_update.tmp && mv data/.jq_update.tmp data/review-ledger.ndjson
   ```
-  Then name the next review in one line and offer it. Stop when they stop.
+  Offer the next one only if they ask for more.
 - **Without a clone:** hand the review to a thread with the clone, or point them at the
   web Review page.
 
@@ -128,7 +128,7 @@ source rather than trusting a copy here.
 |---|---|---|---|
 | Day rating | Daily: yesterday while it is unrated, never an older day | `rating` null in `data/day-tracking.ndjson` for that date | `pfc-log-day` |
 | Habit ticks | Daily | today's rows in `7-habits/_data/habits-daily.ndjson` (unlogged = missed) | `pfc-log-habit` |
-| The 2+1 | Daily | `6-tasks/_data/daily-focus.ndjson` | `pfc-pick-tasks` |
+| The task menu | Daily | `6-tasks/_data/daily-focus.ndjson` | `pfc-pick-tasks` |
 | Rolling reviews | One at a time | `python3 automations/scripts/review_forms.py` prints the one up now | `pfc-review` |
 | Focus re-pick | Each quarter | any live focus in `4-focus/_data/focus.ndjson` whose `quarter` is older than the current `YYYY-QN` | `pfc-focus` |
 | Stalled project | Ongoing | `days_idle()` in `automations/scripts/project_gauges.py` | `pfc-summarize-project` / `pfc-revive` |
@@ -146,9 +146,9 @@ already shows as done. Adjust the times below to the user's day.
 
 | When | If | Nudge |
 |---|---|---|
-| Morning brief | always | Yesterday's rating if the brief shows it unrated (three numbers, one message). Then the review up now as a 15-minute step. Then today's 2+1 in one line. |
+| Morning brief | always | Yesterday's rating if the brief shows it unrated (three numbers, one message). Then the review up now as a 15-minute step. Then the top of today's menu in one line, as an offer. |
 | First of a quarter, in the brief | live focuses still carry last quarter's tag | "New quarter: your focuses need a re-pick. Should we do the first 15 minutes today?" |
-| Mid-afternoon check | a 2+1 pick untouched | name that one task and its first 15-minute step |
+| Mid-afternoon check | a chosen task untouched | name that one task and its first 15-minute step |
 | Any check, once a day | a focus red 2+ weeks, or a project 10+ days idle | one line, one small step, named by title |
 | Any check, once a day | `❓` cards waiting in `📥 Inbox` | one line offering to answer them |
 | Evening | today unrated, or habits unticked | one message asking for the three rating numbers and which habits they did today; the rating goes through `pfc-log-day`, the habits through `pfc-log-habit` |

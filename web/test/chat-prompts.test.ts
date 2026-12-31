@@ -66,7 +66,7 @@ describe('the one-page buttons', () => {
 describe('promptSkills', () => {
   it('names every skill a page button starts', () => {
     expect(promptSkills()).toEqual([
-      'pfc-focus', 'pfc-pick-tasks', 'pfc-plan-open-day', 'pfc-review', 'pfc-revive', 'pfc-stuck', 'pfc-summarize-project',
+      'pfc-focus', 'pfc-pick-tasks', 'pfc-plan-open-day', 'pfc-refresh', 'pfc-review', 'pfc-revive', 'pfc-stuck', 'pfc-summarize-project',
       'pfc-vision-brainstorm',
     ])
   })

@@ -51,15 +51,15 @@ Why the first step specifically: the effort-cost calculation prices the *first* 
 
 When something has been red for two consecutive weeks, the system stops displaying and starts requiring. Applies to three cases:
 
-- a **focus** whose primary vehicle has been red two weeks running (weekly `focus-accuracy` review)
-- a **supporting vehicle habit** red two weeks running (scoped to that habit; the focus is untouched)
+- a **focus** whose light has been red two weeks running (on demand with `/pfc-focus`, and in the quarterly re-pick)
+- one **vehicle habit** red two weeks running while its focus is not (scoped to that habit; the focus is untouched)
 - a **stalled project** in `pfc-revive`
 
 Exactly four options, with the item's current state shown inline so nothing has to be recalled:
 
 1. **Re-land it** — the anchor is wrong. Rebuild it anchor-first per `docs/calendar-scheduling.md`: name the running state it bends out of, then the place, then the clock.
 2. **Lower it to something real** — drop `ramp.starter` (or shrink the project's next part). The bar was never clearable.
-3. **Park it** — a deliberate, guilt-free stop. `parked: true` on a focus frees a pursuit slot.
+3. **Park it** — a deliberate, guilt-free stop. `parked: true` on a focus frees its slot.
 4. **Retire it** — set `retired_date`. It's over.
 
 **There is deliberately no fifth "keep trying" option.** That is the whole mechanism. "Keep trying" is what produces a green card with zero reps behind it.
@@ -68,13 +68,23 @@ Cap forced choices at **two per review**. More than two decisions in one sitting
 
 Why two weeks rather than nightly: a nightly red nag becomes wallpaper within days. A decision demanded every other week does not.
 
+## One thing not moving
+
+The four-way choice is for something you are looking at. The weekly `not-moving` review (`automations/scripts/not_moving.py`) goes looking: it brings one item a week, a daily habit once it has been red four weeks, and one change to try. It never suggests dropping something that was not really tried. In a week when a habit named in `input_habits` (`config/focus.yaml`, sleep by default) fell to under half its usual rate, it holds the suggestion back once.
+
 ## Habits that log themselves
 
 A rep the system can already see is never asked about. A hole in the log reads as a miss at compute time (`7-habits/AGENTS.md` rule 2), so a habit that depends on memory for something already recorded elsewhere reads red on days that were fine.
 
 - **Wearable sleep:** the starter `sleep-on-time` habit, mirrored from `qqrt.timing` by `automations/scripts/derive_sleep_habit.py` on every health fetch. Point `HABIT_ID` in that script at your own sleep-timing habit; it does nothing when the habit is not declared in `config/habit_schema.yaml`. The starter ships with `auto_derived: true`, so check-ins do not ask about it (remove the flag if you log it by hand); a hand-logged row always wins over the derived one.
 - **Calendar:** any habit with `auto_derived: true` and a `calendar: {match, exclude}` rule in `config/habit_schema.yaml` (for example a class: `match: "^Yoga\\b"`, `exclude: "MISSED"`). `automations/scripts/derive_calendar_habits.py` reads `data/calendar-cache.json` and writes one rep per date with a matching event that has started, however many events match, so two classes in one evening are one rep and a class renamed `(MISSED)` is none. Run it after the calendar cache is refreshed; nothing in this repo runs it on a timer.
-- **Tracked workouts:** any daily habit with a `workout: {types: [...], min_minutes: N}` rule. `automations/scripts/derive_workout_habits.py` runs on every health fetch and writes one rep (`source: "health-derived"`) per date with at least one watch session of a listed Google Health exercise type. These habits are **not** `auto_derived`: a session done without starting the watch still counts, so hand logging stays, and a row from any other source wins. `min_minutes` is measured by the heart-rate-derived `real_minutes` (`automations/scripts/row_duration.py`) because the watch timer overruns when Stop is forgotten, and by the timer only when no derived length exists. Leave `min_minutes` off for session types that don't hold the heart rate up, such as strength training. A day with no session gets no row, never a miss.
+- **Tracked workouts:** any daily habit with a `workout: {types: [...], min_minutes: N}` rule. `automations/scripts/derive_workout_habits.py` runs on every health fetch and writes one rep (`source: "health-derived"`) per date with at least one watch session of a listed Google Health exercise type. These habits are **not** `auto_derived`: a session done without starting the watch still counts, so hand logging stays, and a row from any other source wins. `min_minutes` is measured by the heart-rate-derived `real_minutes` (`automations/scripts/row_duration.py`) because the watch timer overruns when Stop is forgotten, and by the timer only when no derived length exists. Leave `min_minutes` off for session types that don't hold the heart rate up, such as strength training. A day the watch was worn with no session gets no row, so it counts as a miss in the rate until you log it.
+
+**A day the wearable sent nothing is `No data`, not a miss.** The sleep and workout feeds write a skip row for it, up to yesterday, and it comes off the days that count. A watch on the charger should not turn a focus red.
+
+## Habits you rate instead of log
+
+Some habits have no feed, and logging them every night is its own chore: "family dinner", "patience after work". Set `scored: false` and `item: item-<area>-<slug>` on the habit, and give that area item a question (`2-areas/AGENTS.md`). It is never logged and never gets a rate. Its light is your newest answer (good, okay, rough), its age is shown beside it, and one such habit a day appears on every surface under "How it's going".
 
 To make another habit derived, add the rule fields to its definition; nothing else changes. The ramp, never-miss-twice and four-way-choice rules above apply unchanged, because they read the log, not who wrote it.
 

@@ -36,9 +36,9 @@ For each active project:
 - Velocity: `X.X parts/wk → est <YYYY-MM-DD>` vs deadline; flag 🟢 (on or before deadline) · 🟡 (≤7 days late) · 🔴 (>7 days late). Calc: `parts_per_day = completed_parts / max(1, days_elapsed_since_started)`; `est_completion = today + ceil(remaining_parts / parts_per_day)` if `parts_per_day > 0`, else `—`.
 - Open task count: `grep -c '"project":"PROJECT_ID".*"status":"open"' 6-tasks/_data/tasks.ndjson`
 
-Also show on-deck projects (wanted next, not started) under "On deck":
+Critical projects come first. Also list the parked ones under "Parked":
 ```bash
-grep '"status":"on-deck"' 5-projects/_data/projects.ndjson
+grep '"status":"parked"' 5-projects/_data/projects.ndjson
 ```
 
 ### 3. Active Hypotheses
@@ -143,7 +143,7 @@ Display:
 - Active hypotheses
 - Done tasks needing archive (if any still in main file)
 - Last check-in date
-- Rolling reviews: how many ledger items are currently due, and the oldest `last_done` (`data/review-ledger.ndjson`)
+- The one review up now, by name (`python3 automations/scripts/review_forms.py`), never how many are due
 
 ## Formatting Rules
 

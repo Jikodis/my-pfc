@@ -19,8 +19,7 @@
             </div>
           {% endfor %}
           {% if tier.green > 0 %}<span class="label lg:label--large">{% render "status_shape", status: "GREEN" %} {{ tier.green }} going</span>{% endif %}
-          {% if tier.parked > 0 %}<span class="label lg:label--large">{{ tier.parked }} parked</span>{% endif %}
-          {% if tier.rows.size == 0 and tier.green == 0 and tier.parked == 0 %}<span class="label lg:label--large">None.</span>{% endif %}
+          {% if tier.rows.size == 0 and tier.green == 0 %}<span class="label lg:label--large">None.</span>{% endif %}
         </div>
       {% endfor %}
     </div>
